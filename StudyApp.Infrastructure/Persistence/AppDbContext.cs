@@ -21,7 +21,11 @@ public class AppDbContext : IdentityDbContext<AppUser, IdentityRole<Guid>, Guid>
     // (i.e. per request), so the compiled model is shared but the values are not.
     // No HTTP request (background worker, startup migration) → filters off.
     // HTTP request without a valid user → CurrentUserId is null and nothing matches.
-    private bool OwnershipFilterDisabled => _currentUser is null || _currentUser.IsSystemContext;
+    private bool OwnershipFilterDisabled =>
+        OwnershipFilterSuspensions > 0 || _currentUser is null || _currentUser.IsSystemContext;
+
+    // incremented by OwnershipFilterBypass for admin-only operations; scoped to this context instance
+    internal int OwnershipFilterSuspensions { get; set; }
     private Guid? CurrentUserId => _currentUser?.UserId;
 
     public DbSet<Workspace> Workspaces => Set<Workspace>();
@@ -201,6 +205,14 @@ public class AppDbContext : IdentityDbContext<AppUser, IdentityRole<Guid>, Guid>
         });
 
         ConfigureOwnershipFilters(modelBuilder);
+
+        // the InMemory provider used by the unit tests has no vector type; Postgres is unaffected
+        if (!Database.IsNpgsql())
+            modelBuilder.Entity<VectorChunk>().Property(v => v.Embedding)
+                .HasConversion(
+                    v => string.Join(',', v.ToArray().Select(f => f.ToString("R", System.Globalization.CultureInfo.InvariantCulture))),
+                    s => new Pgvector.Vector(s.Split(',', StringSplitOptions.None)
+                        .Select(f => float.Parse(f, System.Globalization.CultureInfo.InvariantCulture)).ToArray()));
     }
 
     // Every user-facing query is scoped to the caller here, once, instead of in each repository.

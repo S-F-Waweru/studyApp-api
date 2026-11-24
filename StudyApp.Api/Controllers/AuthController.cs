@@ -10,6 +10,9 @@ namespace StudyApp.Api.Controllers;
 [Route("api/auth")]
 public class AuthController : ApiControllerBase
 {
+    // answers that must look identical whether or not the email exists
+    private const string CheckYourEmail = "If that email can receive messages, instructions are on their way.";
+
     private readonly IAuthService _auth;
     private readonly ICurrentUser _currentUser;
 
@@ -20,12 +23,16 @@ public class AuthController : ApiControllerBase
     }
 
     [AllowAnonymous]
+    [EnableRateLimiting(RateLimitPolicies.Account)]
     [HttpPost("register")]
     public async Task<IActionResult> Register(RegisterRequest request)
     {
         try
         {
-            return Success(await _auth.RegisterAsync(request), 201);
+            var result = await _auth.RegisterAsync(request);
+            return result.Tokens is { } tokens
+                ? Success(tokens, 201)
+                : Success(new { message = "Check your email to confirm your account before signing in." }, 202);
         }
         catch (InvalidOperationException ex)
         {
@@ -34,19 +41,24 @@ public class AuthController : ApiControllerBase
     }
 
     [AllowAnonymous]
-    [EnableRateLimiting("login")]
+    [EnableRateLimiting(RateLimitPolicies.Login)]
     [HttpPost("login")]
     public async Task<IActionResult> Login(LoginRequest request)
     {
         var result = await _auth.LoginAsync(request);
-        return result is null ? Fail(401, "Invalid email or password.") : Success(result);
+        return result switch
+        {
+            { Tokens: { } tokens } => Success(tokens),
+            { Failure: LoginFailure.EmailNotConfirmed } => Fail(403, "Confirm your email address before signing in."),
+            _ => Fail(401, "Invalid email or password.")
+        };
     }
 
     [Authorize]
     [HttpGet("me")]
     public async Task<IActionResult> Me()
     {
-        if (CurrentUserId() is not { } userId)
+        if (_currentUser.UserId is not { } userId)
             return Fail(401, "Invalid token subject.");
 
         var user = await _auth.GetUserAsync(userId);
@@ -57,7 +69,7 @@ public class AuthController : ApiControllerBase
     [HttpPost("change-password")]
     public async Task<IActionResult> ChangePassword(ChangePasswordRequest request)
     {
-        if (CurrentUserId() is not { } userId)
+        if (_currentUser.UserId is not { } userId)
             return Fail(401, "Invalid token subject.");
 
         var changed = await _auth.ChangePasswordAsync(userId, request);
@@ -65,7 +77,7 @@ public class AuthController : ApiControllerBase
             ? Success<object?>(null, 204)
             : Fail(400, "Current password is incorrect or the new password is not allowed.");
     }
-    
+
     [AllowAnonymous]
     [HttpPost("refresh")]
     public async Task<IActionResult> Refresh(RefreshRequest request)
@@ -90,12 +102,51 @@ public class AuthController : ApiControllerBase
     [HttpPost("logout-all")]
     public async Task<IActionResult> LogoutAll()
     {
-        if (CurrentUserId() is not { } userId)
+        if (_currentUser.UserId is not { } userId)
             return Fail(401, "Invalid token subject.");
 
         await _auth.LogoutAllAsync(userId);
         return Success<object?>(null, 204);
     }
 
-    private Guid? CurrentUserId() => _currentUser.UserId;
+    [AllowAnonymous]
+    [EnableRateLimiting(RateLimitPolicies.Account)]
+    [HttpPost("forgot-password")]
+    public async Task<IActionResult> ForgotPassword(ForgotPasswordRequest request)
+    {
+        await _auth.RequestPasswordResetAsync(request);
+        return Success(new { message = CheckYourEmail }, 202);
+    }
+
+    [AllowAnonymous]
+    [EnableRateLimiting(RateLimitPolicies.Account)]
+    [HttpPost("reset-password")]
+    public async Task<IActionResult> ResetPassword(ResetPasswordRequest request)
+    {
+        var reset = await _auth.ResetPasswordAsync(request);
+        return reset
+            ? Success<object?>(null, 204)
+            : Fail(400, "The reset link is invalid or has expired, or the new password does not meet the requirements.");
+    }
+
+    [AllowAnonymous]
+    [EnableRateLimiting(RateLimitPolicies.Account)]
+    [HttpPost("confirm-email")]
+    public async Task<IActionResult> ConfirmEmail(ConfirmEmailRequest request)
+    {
+        var confirmed = await _auth.ConfirmEmailAsync(request);
+        return confirmed
+            ? Success<object?>(null, 204)
+            : Fail(400, "The confirmation link is invalid or has expired.");
+    }
+
+    // anonymous: with Auth:RequireConfirmedEmail on, an unconfirmed user cannot log in to ask
+    [AllowAnonymous]
+    [EnableRateLimiting(RateLimitPolicies.Account)]
+    [HttpPost("resend-confirmation")]
+    public async Task<IActionResult> ResendConfirmation(ResendConfirmationRequest request)
+    {
+        await _auth.ResendConfirmationAsync(request);
+        return Success(new { message = CheckYourEmail }, 202);
+    }
 }

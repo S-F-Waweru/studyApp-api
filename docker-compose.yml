@@ -52,6 +52,11 @@ services:
       Jwt__SigningKey: ${JWT_SIGNING_KEY:-dev-only-signing-key-change-me-please-0001}
         # port publishing hides the real client IP, so this bucket is shared by everyone
       RateLimit__LoginPerMinute: "60"
+      RateLimit__AccountPerMinute: "20"
+        # admins are granted on login once their email is confirmed; set ADMIN_EMAIL in .env
+      Auth__AdminEmails__0: ${ADMIN_EMAIL:-}
+        # no SMTP in local dev: confirmation/reset links are written to the api container log
+      Email__Host: ${SMTP_HOST:-}
     extra_hosts:
       # makes host.docker.internal resolvable on Linux as well (it is built into Docker Desktop)
       - "host.docker.internal:host-gateway"

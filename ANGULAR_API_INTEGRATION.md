@@ -39,8 +39,8 @@ If the Angular app was built against an older API, these are the things that wil
 (`ng serve --port 4300`), every call fails with a CORS error that looks like a network failure.
 Add the origin in `StudyApp.Api/Program.cs` under `AddCors`.
 
-**No auth headers yet.** Do not build a token interceptor that sends `Authorization` — the API
-ignores it. Phase 7 will add it.
+**Every endpoint requires a bearer token** except the anonymous `/api/auth/*` routes listed in
+§9. Send `Authorization: Bearer <accessToken>` and handle 401 by refreshing (see §9).
 
 ```ts
 // environment.ts
@@ -868,10 +868,63 @@ the persisted `sources` are the only copy for old answers.
 
 | Feature | Status |
 | --- | --- |
-| Authentication / login screen | No endpoints. Every route is open. |
-| Authorisation / per-user workspaces | `Workspaces.OwnerUserId` exists but is never set or checked. |
 | MFA | Nothing. |
 | Vision model settings | Columns exist; not exposed by `/api/ai/settings`. Figures use the chat model. |
 | Document replace endpoint | `ReplaceAsync` exists in the service but has **no** controller route. Re-upload as a new document. |
 | Cascading delete | Only `ChatSessionScopes → ChatSessions` cascades. Workspace and folder deletes leave orphaned rows. |
-| Email/notifications | None. |
+| Email/notifications | Only auth emails (confirmation, password reset). |
+
+---
+
+## 9. Authentication
+
+Access tokens are JWTs valid for 15 minutes. Refresh tokens are opaque, valid for 7 days, and
+**single-use**: every `/refresh` returns a new pair and the old refresh token stops working.
+Every user sees only their own workspaces, folders, notes, scribbles, documents and chats; an id
+belonging to someone else behaves exactly like an id that does not exist (404).
+
+| Method | Route | Auth | Body | Success |
+| --- | --- | --- | --- | --- |
+| POST | `/api/auth/register` | anonymous | `{ email, password, displayName? }` | **201** `AuthTokenDto`, or **202** `{ message }` when the server requires email confirmation |
+| POST | `/api/auth/login` | anonymous | `{ email, password }` | **200** `AuthTokenDto` · **401** bad credentials/locked · **403** email not confirmed |
+| POST | `/api/auth/refresh` | anonymous | `{ refreshToken }` | **200** `AuthTokenDto` · **401** |
+| POST | `/api/auth/logout` | anonymous | `{ refreshToken }` | **204** |
+| POST | `/api/auth/logout-all` | bearer | — | **204** |
+| GET | `/api/auth/me` | bearer | — | **200** `UserDto` |
+| POST | `/api/auth/change-password` | bearer | `{ currentPassword, newPassword }` | **204** · **400** |
+| POST | `/api/auth/forgot-password` | anonymous | `{ email }` | **202** always |
+| POST | `/api/auth/reset-password` | anonymous | `{ email, token, newPassword }` | **204** · **400** |
+| POST | `/api/auth/confirm-email` | anonymous | `{ userId, token }` | **204** · **400** |
+| POST | `/api/auth/resend-confirmation` | anonymous | `{ email }` | **202** always |
+
+```ts
+export interface UserDto { id: string; email: string; displayName: string | null; emailConfirmed: boolean; roles: string[]; }
+export interface AuthTokenDto { accessToken: string; expiresAtUtc: string; refreshToken: string; refreshTokenExpiresAtUtc: string; user: UserDto; }
+```
+
+**Routes the Angular app must provide** — emailed links point at them, with values in the query string:
+
+| Route | Query | Call |
+| --- | --- | --- |
+| `/confirm-email` | `userId`, `token` | `POST /api/auth/confirm-email` with both, as-is |
+| `/reset-password` | `email`, `token` | show a new-password form, then `POST /api/auth/reset-password` |
+| `/forgot-password` | `email` (prefill) | `POST /api/auth/forgot-password` |
+
+Pass `token` through unchanged — it is already URL-safe.
+
+**Rules for the interceptor**
+
+- **One refresh at a time.** If two requests 401 together, share a single in-flight `/refresh`
+  and replay both with its result. Sending the same refresh token twice is treated as token theft
+  and signs that device out.
+- After `/refresh` returns 401, clear both tokens and go to login.
+- `/logout` revokes this device only; `/logout-all` and a password change/reset revoke every device.
+  An already-issued access token keeps working until it expires (≤ 15 min).
+
+**Admin-only** (403 for everyone else; `user.roles` contains `"Admin"`): `/api/ai/*` and
+`POST /api/indexing/reindex`. Hide those screens for non-admins. Admins are configured server-side
+(`Auth:AdminEmails`) and must have confirmed their email.
+
+**Rate limits** (429, standard envelope): login 10/min per IP; register, forgot/reset password,
+confirm and resend 5/min per IP.
+

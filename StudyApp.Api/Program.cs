@@ -43,6 +43,10 @@ using OpenTelemetry.Trace;
 using StudyApp.Api.Filters;
 using StudyApp.Api.Identity;
 using StudyApp.Infrastructure.Embeddings.Readers;
+using System.Net;
+using Microsoft.AspNetCore.HttpOverrides;
+using StudyApp.Api;
+using StudyApp.Infrastructure.Email;
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -122,18 +126,7 @@ if (Encoding.UTF8.GetByteCount(jwt.SigningKey) < 32)
 
 builder.Services.AddSingleton(jwt);
 
-builder.Services.AddIdentityCore<AppUser>(options =>
-    {
-        options.User.RequireUniqueEmail = true;
-        options.Password.RequiredLength = 10;
-        options.Password.RequireDigit = true;
-        options.Password.RequireLowercase = true;
-        options.Password.RequireUppercase = true;
-        options.Password.RequireNonAlphanumeric = false;
-        options.Lockout.AllowedForNewUsers = true;
-        options.Lockout.MaxFailedAccessAttempts = 5;
-        options.Lockout.DefaultLockoutTimeSpan = TimeSpan.FromMinutes(15);
-    })
+builder.Services.AddIdentityCore<AppUser>(IdentitySetup.ConfigureOptions)
     .AddRoles<IdentityRole<Guid>>()
     .AddEntityFrameworkStores<AppDbContext>()
     .AddDefaultTokenProviders();
@@ -151,7 +144,11 @@ builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
             ValidateIssuerSigningKey = true,
             IssuerSigningKey = new SymmetricSecurityKey(Encoding.UTF8.GetBytes(jwt.SigningKey)),
             ValidateLifetime = true,
-            ClockSkew = TimeSpan.Zero
+            ClockSkew = TimeSpan.Zero,
+            // MapInboundClaims=false leaves claims under their JWT names, so tell the handler
+            // which ones carry the name and roles — otherwise [Authorize(Roles=...)] never matches
+            NameClaimType = "sub",
+            RoleClaimType = TokenService.RoleClaim
         };
     });
 
@@ -161,12 +158,23 @@ builder.Services.AddRateLimiter(options =>
 {
     options.RejectionStatusCode = StatusCodes.Status429TooManyRequests; // the default is 503
 
-    options.AddPolicy("login", context =>
+    // RemoteIpAddress is the real client only if UseForwardedHeaders trusts the proxy in front
+    options.AddPolicy(RateLimitPolicies.Login, context =>
         RateLimitPartition.GetFixedWindowLimiter(
             partitionKey: context.Connection.RemoteIpAddress?.ToString() ?? "unknown",
             factory: _ => new FixedWindowRateLimiterOptions
             {
                 PermitLimit = builder.Configuration.GetValue("RateLimit:LoginPerMinute", 10),
+                Window = TimeSpan.FromMinutes(1),
+                QueueLimit = 0
+            }));
+
+    options.AddPolicy(RateLimitPolicies.Account, context =>
+        RateLimitPartition.GetFixedWindowLimiter(
+            partitionKey: context.Connection.RemoteIpAddress?.ToString() ?? "unknown",
+            factory: _ => new FixedWindowRateLimiterOptions
+            {
+                PermitLimit = builder.Configuration.GetValue("RateLimit:AccountPerMinute", 5),
                 Window = TimeSpan.FromMinutes(1),
                 QueueLimit = 0
             }));
@@ -192,6 +200,35 @@ builder.Services.AddScoped<IAuthService, AuthService>();
 builder.Services.AddScoped<IRefreshTokenRepository, RefreshTokenRepository>();
 builder.Services.AddHttpContextAccessor();
 builder.Services.AddScoped<ICurrentUser, HttpContextCurrentUser>();
+builder.Services.AddScoped<IOwnershipFilterBypass, OwnershipFilterBypass>();
+
+builder.Services.AddSingleton(builder.Configuration.GetSection(AuthOptions.SectionName).Get<AuthOptions>() ?? new AuthOptions());
+
+// real SMTP when Email:Host is set; otherwise emails are logged (bodies only in Development)
+var emailOptions = builder.Configuration.GetSection(EmailOptions.SectionName).Get<EmailOptions>() ?? new EmailOptions();
+if (string.IsNullOrWhiteSpace(emailOptions.Host))
+{
+    builder.Services.AddSingleton<IEmailSender, LoggingEmailSender>();
+}
+else
+{
+    builder.Services.AddSingleton(emailOptions);
+    builder.Services.AddSingleton<IEmailSender, SmtpEmailSender>();
+}
+
+// Behind a reverse proxy every request arrives from the proxy's IP, which would put all users
+// in one rate-limit bucket. Only proxies listed here are trusted to report the client IP via
+// X-Forwarded-For; with none configured the header is ignored (it is trivially spoofable).
+var knownProxies = builder.Configuration.GetSection("ForwardedHeaders:KnownProxies").Get<string[]>() ?? [];
+var knownNetworks = builder.Configuration.GetSection("ForwardedHeaders:KnownNetworks").Get<string[]>() ?? [];
+builder.Services.Configure<ForwardedHeadersOptions>(options =>
+{
+    if (knownProxies.Length == 0 && knownNetworks.Length == 0) return;
+
+    options.ForwardedHeaders = ForwardedHeaders.XForwardedFor | ForwardedHeaders.XForwardedProto;
+    foreach (var proxy in knownProxies) options.KnownProxies.Add(IPAddress.Parse(proxy));
+    foreach (var network in knownNetworks) options.KnownIPNetworks.Add(System.Net.IPNetwork.Parse(network));
+});
 
 // event queue — bounded so a burst of autosaves cannot exhaust memory
 builder.Services.AddSingleton(Channel.CreateBounded<DomainEvent>(new BoundedChannelOptions(10_000)
@@ -285,6 +322,9 @@ if (builder.Configuration.GetValue("Db:MigrateOnStartup", false))
     using var scope = app.Services.CreateScope();
     await scope.ServiceProvider.GetRequiredService<AppDbContext>().Database.MigrateAsync();
 }
+
+// first, so everything after it (rate limiter included) sees the real client IP
+app.UseForwardedHeaders();
 
 app.UseCors("AllowAngular");
 
