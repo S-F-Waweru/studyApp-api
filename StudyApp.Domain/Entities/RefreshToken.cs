@@ -1,4 +1,4 @@
-﻿namespace StudyApp.Domain.Entities;
+namespace StudyApp.Domain.Entities;
 
 // One row per issued refresh token. Rotation never deletes a row: a token that
 // arrives already revoked is the evidence that someone replayed a stolen copy.

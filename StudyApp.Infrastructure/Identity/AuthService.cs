@@ -1,4 +1,4 @@
-﻿using Microsoft.AspNetCore.Identity;
+using Microsoft.AspNetCore.Identity;
 using StudyApp.Application.Auth;
 using StudyApp.Application.Repositories;
 using StudyApp.Domain.Entities;
@@ -66,6 +66,11 @@ public class AuthService : IAuthService
             await _users.AccessFailedAsync(user); // the fifth failure sets LockoutEnd
             return null;
         }
+
+        // lockout is meant for *consecutive* failures — without this reset, five typos
+        // spread over months would still lock the account
+        if (await _users.GetAccessFailedCountAsync(user) > 0)
+            await _users.ResetAccessFailedCountAsync(user);
         
         // a login is a new device: own family, so revoking it later cannot sign
         // the user out of their other devices
@@ -96,7 +101,13 @@ public class AuthService : IAuthService
         var (replacement, rawRefresh, refreshExpires) = NewRefreshToken(user.Id, stored.FamilyId);
 
         
-        await _refreshTokens.RotateAsync(stored, replacement, ct);
+        // two requests presenting the same token race here; only one may win the rotation.
+        // The loser is treated exactly like a replay of an already-rotated token.
+        if (!await _refreshTokens.RotateAsync(stored, replacement, ct))
+        {
+            await _refreshTokens.RevokeFamilyAsync(stored.FamilyId, "reuse-detected", ct);
+            return null;
+        }
 
         return new AuthTokenDto(accessToken, accessExpires, rawRefresh, refreshExpires, ToDto(user));
         

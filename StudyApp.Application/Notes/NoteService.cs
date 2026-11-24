@@ -1,6 +1,7 @@
 using StudyApp.Application.Events;
 using StudyApp.Application.Notes;
 using StudyApp.Application.Repositories;
+using StudyApp.Application.Scoping;
 using StudyApp.Domain.Entities;
 using StudyApp.Domain.Enums;
 
@@ -10,16 +11,21 @@ public class NoteService : INoteService
 {
     private readonly INoteRepository _repository;
     private readonly IEventPublisher _events;
+    private readonly IScopeResolver _scopes;
 
 
-    public NoteService(INoteRepository repository, IEventPublisher events)
+    public NoteService(INoteRepository repository, IEventPublisher events, IScopeResolver scopes)
     {
         _repository = repository;
         _events = events;
+        _scopes = scopes;
     }
 
     public async Task<NoteDto> CreateAsync(CreateNoteRequest request)
     {
+        // filing into another user's folder would inject this note into their chats
+        await _scopes.EnsureScopeAccessibleAsync(request.ScopeId, request.ScopeType);
+
         var note = new Note
         {
             ScopeId = request.ScopeId,
@@ -27,11 +33,6 @@ public class NoteService : INoteService
             Title = request.Title,
             Content = request.Content
         };
-        Console.WriteLine($"----------------------------------------->SERVICE<----------------------------------------");
-        Console.WriteLine(note);
-        Console.WriteLine($"-----------------------------------------><----------------------------------------");
-
-
         await _repository.AddAsync(note);
         await PublishAsync(note, DomainEventType.NoteCreated);
         return ToDto(note);

@@ -30,6 +30,7 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Threading.RateLimiting;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.IdentityModel.Tokens;
 using StudyApp.Application.Auth;
@@ -39,8 +40,9 @@ using OpenTelemetry.Logs;
 using OpenTelemetry.Metrics;
 using OpenTelemetry.Resources;
 using OpenTelemetry.Trace;
+using StudyApp.Api.Filters;
+using StudyApp.Api.Identity;
 using StudyApp.Infrastructure.Embeddings.Readers;
-using StudyApp.Infrastructure.Identity;
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -91,10 +93,6 @@ builder.Services.AddScoped<INoteService, NoteService>();
 builder.Services.AddScoped<IScribbleRepository, ScribbleRepository>();
 builder.Services.AddScoped<INoteScribbleLinkRepository, NoteScribbleLinkRepository>();
 builder.Services.AddScoped<IScribbleService, ScribbleService>();
-//app-settings configurations
-builder.Services.Configure<JwtOptions>(builder.Configuration.GetSection("Jwt"));
-builder.Services.AddSingleton(sp => sp.GetRequiredService<IOptions<JwtOptions>>().Value);
-
 
 // Postgres + pgvector — matches "Default" from appsettings.json
 builder.Services.AddDbContext<AppDbContext>(options =>
@@ -116,6 +114,11 @@ if (string.IsNullOrWhiteSpace(jwt.SigningKey))
     jwt.SigningKey = Convert.ToBase64String(RandomNumberGenerator.GetBytes(48));
     Console.WriteLine("JWT: no Jwt:SigningKey configured — generated an ephemeral development key.");
 }
+
+// HMAC-SHA256 needs at least 256 bits; check here so a short key stops the app at boot
+// instead of surfacing as a 500 on the first login (TokenService enforces the same rule)
+if (Encoding.UTF8.GetByteCount(jwt.SigningKey) < 32)
+    throw new InvalidOperationException("Jwt:SigningKey must be at least 32 bytes.");
 
 builder.Services.AddSingleton(jwt);
 
@@ -177,10 +180,18 @@ builder.Services.AddRateLimiter(options =>
     };
 });
 
-builder.Services.AddAuthorization();
+builder.Services.AddAuthorization(options =>
+{
+    // every endpoint requires a valid token unless it opts out with [AllowAnonymous]
+    options.FallbackPolicy = new AuthorizationPolicyBuilder()
+        .RequireAuthenticatedUser()
+        .Build();
+});
 builder.Services.AddScoped<ITokenService, TokenService>();
 builder.Services.AddScoped<IAuthService, AuthService>();
 builder.Services.AddScoped<IRefreshTokenRepository, RefreshTokenRepository>();
+builder.Services.AddHttpContextAccessor();
+builder.Services.AddScoped<ICurrentUser, HttpContextCurrentUser>();
 
 // event queue — bounded so a burst of autosaves cannot exhaust memory
 builder.Services.AddSingleton(Channel.CreateBounded<DomainEvent>(new BoundedChannelOptions(10_000)
@@ -259,7 +270,7 @@ builder.Services.Configure<ApiBehaviorOptions>(options =>
     };
 });
 
-builder.Services.AddControllers()
+builder.Services.AddControllers(options => options.Filters.Add<ResourceNotFoundExceptionFilter>())
     .AddJsonOptions(options =>
         options.JsonSerializerOptions.Converters.Add(new JsonStringEnumConverter()));
 builder.Services.AddEndpointsApiExplorer();
@@ -288,8 +299,10 @@ app.UseRateLimiter();
 
 if (app.Environment.IsDevelopment())
 {
-    app.MapOpenApi();
-    app.MapScalarApiReference();
+    // the fallback authorization policy covers these endpoints too — without opting out
+    // the docs UI returns 401 while every other symptom looks healthy
+    app.MapOpenApi().AllowAnonymous();
+    app.MapScalarApiReference().AllowAnonymous();
 }
 
 if (!app.Environment.IsDevelopment())

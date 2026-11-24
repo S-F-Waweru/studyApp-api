@@ -1,4 +1,4 @@
-using Microsoft.VisualBasic;
+using StudyApp.Application.Common;
 using StudyApp.Application.Folders;
 using StudyApp.Application.Repositories;
 using StudyApp.Domain.Entities;
@@ -8,12 +8,24 @@ namespace StudyApp.Application.Folders;
 public class FolderService : IFolderService
 {
     private readonly IFolderRepository _repository;
+    private readonly IWorkrepository _workspaces;
 
-    public FolderService(IFolderRepository repository) {
+    public FolderService(IFolderRepository repository, IWorkrepository workspaces) {
         _repository = repository;
+        _workspaces = workspaces;
     }
     public async Task<FolderDto> CreateAsync(CreateFolderRequest request)
     {
+        // both lookups go through the ownership filter
+        if (await _workspaces.GetByIdAsync(request.WorkspaceId) is null)
+            throw new ResourceNotFoundException($"Workspace {request.WorkspaceId} not found.");
+
+        // the parent must live in the same workspace: the descendant CTEs walk ParentFolderId
+        // without an owner check, so a cross-workspace parent would leak folders between users
+        if (request.ParentFolderId is { } parentId &&
+            (await _repository.GetByIdAsync(parentId) is not { } parent || parent.WorkspaceId != request.WorkspaceId))
+            throw new ResourceNotFoundException($"Parent folder {parentId} not found in workspace {request.WorkspaceId}.");
+
         var folder = new Folder
         {
             WorkspaceId = request.WorkspaceId,

@@ -18,4 +18,8 @@ public interface IScopeResolver
 
     // Validates a declared target exists — throws rather than silently widening.
     Task ValidateTargetsAsync(IReadOnlyList<ScopeTarget> targets, CancellationToken ct = default);
+
+    // Throws ResourceNotFoundException unless the workspace/folder exists and belongs to the
+    // current user. Call before filing anything into a caller-supplied scope.
+    Task EnsureScopeAccessibleAsync(Guid scopeId, ScopeType scopeType, CancellationToken ct = default);
 }

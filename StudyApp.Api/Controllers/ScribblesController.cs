@@ -54,9 +54,8 @@ public class ScribblesController : ApiControllerBase
     [HttpPost("{id:guid}/link/{noteId:guid}")]
     public async Task<IActionResult> Link(Guid id, Guid noteId)
     {
-        await _service.LinkToNoteAsync(id, noteId);
-        // return NoContent();
-        return Success<object?>(null, 204);
+        var linked = await _service.LinkToNoteAsync(id, noteId);
+        return linked ? Success<object?>(null, 204) : Fail(404, "Note or scribble not found");
     }
 
     [HttpDelete("{id:guid}/link/{noteId:guid}")]

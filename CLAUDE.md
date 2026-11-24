@@ -1,0 +1,50 @@
+# CLAUDE.md
+
+This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
+
+## What this is
+
+ASP.NET Core (.NET 10) Web API backend for StudyApp: workspaces/folders containing notes, Excalidraw "scribbles" and uploaded documents, all indexed into Postgres + pgvector and queried through a scoped RAG chat with citations. The frontend is a separate Angular app (`http://localhost:4200`, the only CORS origin).
+
+Longer-form docs at the repo root — read the relevant section rather than re-deriving it:
+- `PROJECT_MASTER_GUIDE.md` — the authoritative walkthrough (startup order, flows, AI architecture, known gaps in §10).
+- `PROJECT_FLOW.md` — condensed flow diagrams; `ANGULAR_API_INTEGRATION.md` — API contract as consumed by the client; `PROJECT_SPECIFICATION.md` — original spec.
+
+## Commands
+
+Run from the repo root (`studyApp-api/`, which holds `studyApp.slnx`):
+
+```bash
+docker compose up -d db                 # Postgres 17 + pgvector on localhost:5433 (matches appsettings)
+docker compose up --build               # db + api (api on http://localhost:5031, auto-migrates)
+docker compose --profile ollama up -d   # optional Ollama container (default expects Ollama on the host :11434)
+
+dotnet build studyApp.slnx
+dotnet run --project StudyApp.Api       # Development: Scalar docs at /scalar, OpenAPI at /openapi/v1.json
+dotnet test                             # xUnit; StudyApp.Tests currently only has a stub
+dotnet test --filter "FullyQualifiedName~ClassName.MethodName"   # single test
+
+# EF Core migrations — DbContext lives in Infrastructure, startup project is Api
+dotnet ef migrations add <Name> --project StudyApp.Infrastructure --startup-project StudyApp.Api
+dotnet ef database update --project StudyApp.Infrastructure --startup-project StudyApp.Api
+```
+
+Local `dotnet run` does **not** migrate automatically; only `Db:MigrateOnStartup=true` (set by docker-compose) does. Never edit an applied migration; add a new one (expand/contract for required columns).
+
+Config notes: `Jwt:SigningKey` is required outside Development (in Development a random key is generated per start, invalidating tokens on restart). docker-compose reads `JWT_SIGNING_KEY` from the git-ignored `.env`. `StudyApp.Api/files/` (uploaded bytes + extracted images) is git-ignored.
+
+## Architecture
+
+Clean-architecture layering: `Domain` (entities, enums) ← `Application` (DTOs, service implementations, repository *interfaces*, provider interfaces) ← `Infrastructure` (EF Core `AppDbContext`, repository implementations, AI providers, extractors, background worker, Identity) ← `Api` (controllers, `Program.cs` composition root). Note that business services (`NoteService`, `ChatService`, `RetrievalService`, `ScopeResolver`, …) live in **Application**, not Infrastructure. All DI wiring is in `Program.cs`; register new services there.
+
+**Response envelope.** Every response — including model-validation 400s and rate-limit 429s — is `ApiResponse<T>` (`Application/Common`). Controllers inherit `ApiControllerBase` and return `Success(...)` / `Fail(...)`. The Angular interceptor only understands this shape, so keep it for new endpoints and error paths. Enums serialize as strings.
+
+**Auth.** JWT bearer + ASP.NET Identity (`AppUser` in Infrastructure). A fallback authorization policy makes **every endpoint authenticated by default**; opt out with `[AllowAnonymous]`. `MapInboundClaims = false`, so the user id is the literal `sub` claim, exposed via `ICurrentUser` (impl in `Api/Identity/HttpContextCurrentUser.cs`). Refresh tokens are stored only as SHA-256 hashes, rotate within a `FamilyId`, and reuse of a revoked token revokes the whole family. Login has both a per-IP rate limiter (`login` policy) and Identity per-account lockout. Middleware order `UseCors → UseAuthentication → UseAuthorization → UseRateLimiter` matters. **Ownership is enforced in `AppDbContext`, not in repositories.** Entities implementing `IOwnedEntity` (Workspace, Note, Scribble, Document, ChatSession) get `OwnerUserId` stamped on insert and a global query filter; Folder, ChatMessage, ChatSessionScope and NoteScribbleLink inherit it through their parent. Filters are off only when there is no HTTP request (`ICurrentUser.IsSystemContext`, e.g. the indexing worker). Raw SQL (the recursive folder CTEs in `FolderRepository`) bypasses filters, so it must only be called with an id that already passed a filtered lookup. When filing into a caller-supplied scope, call `IScopeResolver.EnsureScopeAccessibleAsync`; throwing `ResourceNotFoundException` is turned into a 404 envelope by `Api/Filters/ResourceNotFoundExceptionFilter`.
+
+**Indexing is asynchronous (event-driven).** Note/Scribble/Document services write the row (status `Pending`) and publish a `DomainEvent` via `IEventPublisher` into a bounded `Channel<DomainEvent>`; the HTTP request returns immediately. `Infrastructure/Events/EventProcessingWorker` (single-reader `BackgroundService`, creates its own DI scope per event) then: fingerprints extracted content and skips if unchanged *and* `ExtractionPipeline.Version` matches → extracts (format readers in `Infrastructure/Embeddings/Readers`, magic-byte detection) → captions large images with the vision model → structure-aware chunking (`DocumentChunker`) → embeds (768-dim) → atomically replaces the source's `VectorChunk`s → marks status. **Bump `ExtractionPipeline.Version` when you change extraction/chunking** so existing content re-indexes. Deletes must remove bytes, row, *and* publish a `*Deleted` event, or stale vectors keep being cited.
+
+**Chat / RAG.** `ChatService.SendMessageAsync`: session targets (`ChatSessionScope`) → `ScopeResolver` produces a `RetrievalFilter` (explicit id lists — the security boundary for what retrieval may see; empty filter → `ScopeUnavailableException` → 409, never silently widen) → embed query → `RetrievalService` (hybrid vector + keyword, fused, budgeted; tunables in `RetrievalOptions` / `Retrieval` config) → last 12 messages → `SystemPromptBuilder` (guardrails + workspace context + `[S1]…` sources) → `IChatLlmService`. Provider failures are stored as an "(Assistant unavailable: …)" message rather than thrown. Sources are persisted per message as `SourcesJson`.
+
+**AI providers.** Three separate roles — chat (`IChatProvider`), embedding (`IEmbeddingProvider`), vision (`IVisionProvider`, falls back to chat config) — each with Ollama and OpenAI-compatible implementations registered as multiple singletons; `Configured*Service` picks one by the settings' provider type. Base URLs come from settings per call (named `HttpClient`s `ai-chat` / `ai-embeddings` only fix timeouts). Settings precedence: the `AiSettings` DB row (written via `PUT /api/ai/settings`) wins once it exists; `appsettings` `Ai` section / `Ai__*` env vars only seed the first read. In the settings API, an API key of `null` means keep, `""` means clear.
+
+**Storage & telemetry.** `IFileStorage` → `LocalFileStorage` at `<ContentRoot>/files`. OpenTelemetry traces/metrics/logs export via OTLP to `Otel:Endpoint` (SigNoz); export fails softly if no collector is running.

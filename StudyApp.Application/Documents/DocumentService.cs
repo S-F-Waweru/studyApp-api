@@ -1,5 +1,6 @@
 using StudyApp.Application.Events;
 using StudyApp.Application.Repositories;
+using StudyApp.Application.Scoping;
 using StudyApp.Application.Storage;
 using StudyApp.Domain.Entities;
 using StudyApp.Domain.Enums;
@@ -11,17 +12,22 @@ public class DocumentService : IDocumentService
     private readonly IDocumentRepository _repository;
     private readonly IFileStorage _storage;
     private readonly IEventPublisher _events;
+    private readonly IScopeResolver _scopes;
 
-    public DocumentService(IDocumentRepository repository, IFileStorage storage, IEventPublisher events)
+    public DocumentService(IDocumentRepository repository, IFileStorage storage, IEventPublisher events, IScopeResolver scopes)
     {
         _repository = repository;
         _storage = storage;
         _events = events;
+        _scopes = scopes;
     }
 
     public async Task<DocumentDto> UploadAsync(Guid scopeId, ScopeType scopeType, string filename, Stream content,
                                                string contentType, long sizeBytes)
     {
+        // checked before the bytes hit the disk, so a rejected upload leaves nothing behind
+        await _scopes.EnsureScopeAccessibleAsync(scopeId, scopeType);
+
         var id = Guid.NewGuid();
         var storagePath = await _storage.SaveAsync("documents", $"{id}_{filename}", content);
 

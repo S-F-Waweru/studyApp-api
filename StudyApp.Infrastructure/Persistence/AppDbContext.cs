@@ -1,6 +1,7 @@
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Identity.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore;
+using StudyApp.Application.Auth;
 using StudyApp.Domain.Entities;
 using StudyApp.Infrastructure.Identity;
 
@@ -8,7 +9,20 @@ using StudyApp.Infrastructure.Identity;
 namespace StudyApp.Infrastructure.Persistence;
 public class AppDbContext : IdentityDbContext<AppUser, IdentityRole<Guid>, Guid>
 {
-    public AppDbContext(DbContextOptions<AppDbContext> options) : base(options) { }
+    private readonly ICurrentUser? _currentUser;
+
+    // currentUser is optional so design-time tooling can build the context without HTTP plumbing
+    public AppDbContext(DbContextOptions<AppDbContext> options, ICurrentUser? currentUser = null) : base(options)
+    {
+        _currentUser = currentUser;
+    }
+
+    // Read by the global query filters below. EF evaluates these per context instance
+    // (i.e. per request), so the compiled model is shared but the values are not.
+    // No HTTP request (background worker, startup migration) → filters off.
+    // HTTP request without a valid user → CurrentUserId is null and nothing matches.
+    private bool OwnershipFilterDisabled => _currentUser is null || _currentUser.IsSystemContext;
+    private Guid? CurrentUserId => _currentUser?.UserId;
 
     public DbSet<Workspace> Workspaces => Set<Workspace>();
     public DbSet<Folder> Folders => Set<Folder>();
@@ -185,8 +199,53 @@ public class AppDbContext : IdentityDbContext<AppUser, IdentityRole<Guid>, Guid>
             // every refresh lookup is by hash, but revocation is by family or by user
             entity.HasIndex(t => new { t.UserId, t.FamilyId });
         });
-    }
-    
-    
 
+        ConfigureOwnershipFilters(modelBuilder);
+    }
+
+    // Every user-facing query is scoped to the caller here, once, instead of in each repository.
+    // Raw SQL (the folder CTEs in FolderRepository) bypasses these filters, so callers of those
+    // methods must start from an id that already passed a filtered lookup (see ScopeResolver).
+    private void ConfigureOwnershipFilters(ModelBuilder modelBuilder)
+    {
+        modelBuilder.Entity<Workspace>().HasQueryFilter(w => OwnershipFilterDisabled || w.OwnerUserId == CurrentUserId);
+        modelBuilder.Entity<Note>().HasQueryFilter(n => OwnershipFilterDisabled || n.OwnerUserId == CurrentUserId);
+        modelBuilder.Entity<Scribble>().HasQueryFilter(s => OwnershipFilterDisabled || s.OwnerUserId == CurrentUserId);
+        modelBuilder.Entity<Document>().HasQueryFilter(d => OwnershipFilterDisabled || d.OwnerUserId == CurrentUserId);
+        modelBuilder.Entity<ChatSession>().HasQueryFilter(s => OwnershipFilterDisabled || s.OwnerUserId == CurrentUserId);
+
+        // entities without their own owner column inherit it from their parent
+        modelBuilder.Entity<Folder>().HasQueryFilter(f => OwnershipFilterDisabled ||
+            Workspaces.Any(w => w.Id == f.WorkspaceId && w.OwnerUserId == CurrentUserId));
+        modelBuilder.Entity<ChatMessage>().HasQueryFilter(m => OwnershipFilterDisabled ||
+            ChatSessions.Any(s => s.Id == m.ChatSessionId && s.OwnerUserId == CurrentUserId));
+        modelBuilder.Entity<ChatSessionScope>().HasQueryFilter(t => OwnershipFilterDisabled ||
+            ChatSessions.Any(s => s.Id == t.ChatSessionId && s.OwnerUserId == CurrentUserId));
+        modelBuilder.Entity<NoteScribbleLink>().HasQueryFilter(l => OwnershipFilterDisabled ||
+            Notes.Any(n => n.Id == l.NoteId && n.OwnerUserId == CurrentUserId));
+    }
+
+    public override int SaveChanges(bool acceptAllChangesOnSuccess)
+    {
+        StampOwnership();
+        return base.SaveChanges(acceptAllChangesOnSuccess);
+    }
+
+    public override Task<int> SaveChangesAsync(bool acceptAllChangesOnSuccess, CancellationToken cancellationToken = default)
+    {
+        StampOwnership();
+        return base.SaveChangesAsync(acceptAllChangesOnSuccess, cancellationToken);
+    }
+
+    // new rows belong to whoever created them; services never set OwnerUserId themselves
+    private void StampOwnership()
+    {
+        if (CurrentUserId is not { } userId) return;
+
+        foreach (var entry in ChangeTracker.Entries<IOwnedEntity>())
+        {
+            if (entry.State == EntityState.Added && entry.Entity.OwnerUserId is null)
+                entry.Entity.OwnerUserId = userId;
+        }
+    }
 }

@@ -9,6 +9,6 @@ public interface IScribbleService
     Task<IEnumerable<ScribbleDto>> GetByScopeAsync(Guid scopeId, ScopeType scopeType);
     Task<bool> UpdateAsync(Guid id, UpdateScribbleRequest request);
     Task<bool> DeleteAsync(Guid id);
-    Task LinkToNoteAsync(Guid scribbleId, Guid noteId);
+    Task<bool> LinkToNoteAsync(Guid scribbleId, Guid noteId); // false = note or scribble not found
     Task UnlinkFromNoteAsync(Guid scribbleId, Guid noteId);
 }

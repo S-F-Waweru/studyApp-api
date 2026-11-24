@@ -1,4 +1,4 @@
-﻿namespace StudyApp.Application.Auth;
+namespace StudyApp.Application.Auth;
 
 public interface ITokenService
 {

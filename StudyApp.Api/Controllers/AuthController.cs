@@ -1,4 +1,4 @@
-﻿// StudyApp.Api/Controllers/AuthController.cs
+// StudyApp.Api/Controllers/AuthController.cs
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.RateLimiting;
@@ -10,11 +10,14 @@ namespace StudyApp.Api.Controllers;
 [Route("api/auth")]
 public class AuthController : ApiControllerBase
 {
-    private const string SubjectClaim = "sub";
-
     private readonly IAuthService _auth;
+    private readonly ICurrentUser _currentUser;
 
-    public AuthController(IAuthService auth) => _auth = auth;
+    public AuthController(IAuthService auth, ICurrentUser currentUser)
+    {
+        _auth = auth;
+        _currentUser = currentUser;
+    }
 
     [AllowAnonymous]
     [HttpPost("register")]
@@ -93,10 +96,6 @@ public class AuthController : ApiControllerBase
         await _auth.LogoutAllAsync(userId);
         return Success<object?>(null, 204);
     }
-    
-    
-    
 
-    private Guid? CurrentUserId() =>
-        Guid.TryParse(User.FindFirst(SubjectClaim)?.Value, out var id) ? id : null;
+    private Guid? CurrentUserId() => _currentUser.UserId;
 }
