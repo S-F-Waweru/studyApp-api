@@ -1,0 +1,17 @@
+/* Wider reading column for long code walkthroughs */
+:root {
+	--sl-content-width: 52rem;
+}
+
+/* Mermaid diagrams: centre them and let wide ones scroll instead of squashing */
+.mermaid {
+	display: flex;
+	justify-content: center;
+	overflow-x: auto;
+	margin-block: 1.5rem;
+}
+
+/* "Line by line" tables: keep the code column readable */
+.sl-markdown-content table code {
+	white-space: nowrap;
+}
