@@ -14,10 +14,15 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 
 if [[ -f .env ]]; then
-	set -a
-	# shellcheck disable=SC1091
-	source .env
-	set +a
+	# tolerate files saved by Windows editors: strip a UTF-8 BOM and CRLF line endings
+	while IFS='=' read -r key value || [[ -n "$key" ]]; do
+		key="${key#$'\xEF\xBB\xBF'}"
+		key="${key//[$'\r\t ']/}"
+		value="${value%$'\r'}"
+		[[ -z "$key" || "$key" == \#* ]] && continue
+		value="${value%\"}"; value="${value#\"}"   # optional surrounding quotes
+		export "$key=$value"
+	done < .env
 fi
 
 DOCAT_URL="${DOCAT_URL:-https://ai-docs.maon.co.ke}"
