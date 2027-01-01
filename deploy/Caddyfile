@@ -24,7 +24,8 @@
 
 		# build output has a content hash in the name; everything else must be revalidated
 		@hashed path_regexp -[A-Z0-9]{8}\.(js|css|woff2?)$
-		header Cache-Control "no-cache"
+		@unhashed not path_regexp -[A-Z0-9]{8}\.(js|css|woff2?)$
+		header @unhashed Cache-Control "no-cache"
 		header @hashed Cache-Control "public, max-age=31536000, immutable"
 	}
 }
