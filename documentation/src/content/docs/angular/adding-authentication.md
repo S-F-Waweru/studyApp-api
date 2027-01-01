@@ -5,14 +5,15 @@ sidebar:
   order: 6
 ---
 
-The backend now requires `Authorization: Bearer <token>` on every endpoint, and the Angular client
-sends none. This page is the **integration guide** for closing that gap. It's the part of the
+The backend requires `Authorization: Bearer <token>` on every endpoint. This page is the
+**integration guide** for sending it from the Angular client. It's the part of the
 journey where backend security decisions (15-minute JWTs, rotating refresh tokens, reuse
 detection) dictate client design.
 
 :::note[Status]
-This is **proposed code** for `ng-study-app`, not something that exists in the repository yet.
-It targets Angular 21 (standalone, signals, functional interceptors).
+This is now implemented in `ng-study-app` (`src/app/core/auth` and `src/app/features/auth`). The code below is
+the original design. The real version also locks refreshes across tabs (step 7), keeps the session when the
+server is merely unreachable, and adds register and account pages.
 :::
 
 ## The contract you're integrating with
