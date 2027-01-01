@@ -64,9 +64,13 @@ public class FolderService : IFolderService
 
     // This is what Chat/summarization at this folder level will call
     // to know which scope_ids to include when aggregating downward.
-    public Task<IEnumerable<Guid>> GetDescendantScopeIdsAsync(Guid folderId)
+    public async Task<IEnumerable<Guid>> GetDescendantScopeIdsAsync(Guid folderId)
     {
-        return _repository.GetDescendantIdsAsync(folderId);
+        // the CTE is raw SQL and skips the ownership filter, so check access with a filtered lookup first
+        if (await _repository.GetByIdAsync(folderId) is null)
+            throw new ResourceNotFoundException($"Folder {folderId} not found.");
+
+        return await _repository.GetDescendantIdsAsync(folderId);
     }
 
     public async Task<bool> UpdateAsync(Guid id, UpdateFolderRequest request)

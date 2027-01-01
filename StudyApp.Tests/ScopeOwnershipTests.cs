@@ -127,4 +127,15 @@ public class ScopeOwnershipTests
 
         await Assert.ThrowsAsync<InvalidOperationException>(() => resolver.ValidateTargetsAsync(targets));
     }
+
+    [Fact]
+    public async Task Descendants_of_another_users_folder_are_not_found()
+    {
+        var (_, folder, _) = await SeedAliceAsync();
+
+        await using var bob = _db.As(Guid.NewGuid());
+        var folders = new FolderService(new FolderRepository(bob), new WorkspaceRepository(bob));
+
+        await Assert.ThrowsAsync<ResourceNotFoundException>(() => folders.GetDescendantScopeIdsAsync(folder.Id));
+    }
 }

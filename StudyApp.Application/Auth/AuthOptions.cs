@@ -13,6 +13,9 @@ public class AuthOptions
     // tokens (it answers 202 for new and existing emails alike, so it cannot be used to probe).
     public bool RequireConfirmedEmail { get; set; }
 
+    // false closes sign-up: existing accounts keep working, register answers 400
+    public bool AllowRegistration { get; set; } = true;
+
     // where the Angular app lives — confirmation and reset links point at its routes
     public string FrontendBaseUrl { get; set; } = "http://localhost:4200";
 }

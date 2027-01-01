@@ -264,4 +264,21 @@ public sealed class AuthServiceTests : IDisposable
         await RegisterAsync();
         Assert.False(await Auth.ResetPasswordAsync(new ResetPasswordRequest(Email, token, "BatteryStaple99")));
     }
+
+    [Fact]
+    public async Task Registration_can_be_closed()
+    {
+        _options.AllowRegistration = false;
+
+        await Assert.ThrowsAsync<InvalidOperationException>(() => RegisterAsync());
+        Assert.Empty(_email.Sent);
+    }
+
+    [Fact]
+    public async Task Registration_survives_a_mail_outage()
+    {
+        _email.Fails = true;
+
+        Assert.NotNull((await RegisterAsync()).Tokens);
+    }
 }

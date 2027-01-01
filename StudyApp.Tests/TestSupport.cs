@@ -60,9 +60,11 @@ public sealed record SentEmail(string To, string Subject, string HtmlBody)
 public sealed class CapturingEmailSender : IEmailSender
 {
     public List<SentEmail> Sent { get; } = new();
+    public bool Fails { get; set; }
 
     public Task SendAsync(string to, string subject, string htmlBody, CancellationToken ct = default)
     {
+        if (Fails) throw new InvalidOperationException("SMTP is down");
         Sent.Add(new SentEmail(to, subject, htmlBody));
         return Task.CompletedTask;
     }

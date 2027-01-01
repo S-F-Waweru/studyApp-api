@@ -31,6 +31,7 @@ using System.Text;
 using System.Threading.RateLimiting;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.DataProtection;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.IdentityModel.Tokens;
 using StudyApp.Application.Auth;
@@ -75,11 +76,15 @@ builder.Logging.AddOpenTelemetry(logging =>
     logging.AddOtlpExporter(otlp => otlp.Endpoint = new Uri(otelEndpoint));
 });
 
+// only needed when the Angular app is served from another origin (ng serve); behind the
+// production proxy both share one origin and Cors:Origins can stay empty
+var corsOrigins = (builder.Configuration.GetSection("Cors:Origins").Get<string[]>() ?? [])
+    .Where(o => !string.IsNullOrWhiteSpace(o)).ToArray();
 builder.Services.AddCors(options => {
     options.AddPolicy("AllowAngular", policy =>
     {
         policy
-        .WithOrigins("http://localhost:4200")
+        .WithOrigins(corsOrigins)
         .AllowAnyHeader()
         .AllowAnyMethod();
     });
@@ -125,6 +130,14 @@ if (Encoding.UTF8.GetByteCount(jwt.SigningKey) < 32)
     throw new InvalidOperationException("Jwt:SigningKey must be at least 32 bytes.");
 
 builder.Services.AddSingleton(jwt);
+
+// Confirmation and reset links are protected with these keys. A container's file system is
+// replaced on every deploy, so production must keep them on a volume or pending links break.
+var keysPath = builder.Configuration["DataProtection:KeysPath"];
+if (!string.IsNullOrWhiteSpace(keysPath))
+    builder.Services.AddDataProtection()
+        .SetApplicationName("StudyApp")
+        .PersistKeysToFileSystem(new DirectoryInfo(keysPath));
 
 builder.Services.AddIdentityCore<AppUser>(IdentitySetup.ConfigureOptions)
     .AddRoles<IdentityRole<Guid>>()
@@ -312,6 +325,8 @@ builder.Services.AddControllers(options => options.Filters.Add<ResourceNotFoundE
         options.JsonSerializerOptions.Converters.Add(new JsonStringEnumConverter()));
 builder.Services.AddEndpointsApiExplorer();
 builder.Services.AddOpenApi();
+builder.Services.AddHealthChecks()
+    .AddNpgSql(builder.Configuration.GetConnectionString("Default")!, name: "database");
 
 var app = builder.Build();
 
@@ -325,6 +340,31 @@ if (builder.Configuration.GetValue("Db:MigrateOnStartup", false))
 
 // first, so everything after it (rate limiter included) sees the real client IP
 app.UseForwardedHeaders();
+
+if (!app.Environment.IsDevelopment())
+{
+    app.UseExceptionHandler(errorApp => errorApp.Run(context =>
+    {
+        context.Response.StatusCode = StatusCodes.Status500InternalServerError;
+        return context.Response.WriteAsJsonAsync(ApiResponse<object>.Fail(500, "An unexpected error occurred."));
+    }));
+}
+
+// errors raised outside controllers (401/403 from authorization, unmatched routes) have no body;
+// give them the same envelope as everything else
+app.UseStatusCodePages(context =>
+{
+    var status = context.HttpContext.Response.StatusCode;
+    var message = status switch
+    {
+        StatusCodes.Status401Unauthorized => "Sign in to continue.",
+        StatusCodes.Status403Forbidden => "You don't have access to this.",
+        StatusCodes.Status404NotFound => "Not found.",
+        StatusCodes.Status413PayloadTooLarge => "That file is too large.",
+        _ => "The request could not be completed."
+    };
+    return context.HttpContext.Response.WriteAsJsonAsync(ApiResponse<object>.Fail(status, message));
+});
 
 app.UseCors("AllowAngular");
 
@@ -345,22 +385,6 @@ if (app.Environment.IsDevelopment())
     app.MapScalarApiReference().AllowAnonymous();
 }
 
-if (!app.Environment.IsDevelopment())
-{
-    app.UseExceptionHandler(errorApp =>
-    {
-        errorApp.Run(async context =>
-        {
-            context.Response.StatusCode = StatusCodes.Status500InternalServerError;
-            context.Response.ContentType = "application/problem+json";
-            await context.Response.WriteAsJsonAsync(new
-            {
-                title = "An unexpected error occurred.",
-                status = 500
-            });
-        });
-    });
-}
-
+app.MapHealthChecks("/health").AllowAnonymous();
 app.MapControllers();
 app.Run();

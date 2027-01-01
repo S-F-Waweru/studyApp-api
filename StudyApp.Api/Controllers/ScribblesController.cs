@@ -45,7 +45,6 @@ public class ScribblesController : ApiControllerBase
     [HttpDelete("{id:guid}")]
     public async Task<IActionResult> Delete(Guid id)
     {
-        Console.WriteLine($"==> Delete {id}");
         var success = await _service.DeleteAsync(id);
         // return success ? NoContent() : NotFound();
         return success ? Success<object?>(null, 204) : Fail(404, "Scribble not found");

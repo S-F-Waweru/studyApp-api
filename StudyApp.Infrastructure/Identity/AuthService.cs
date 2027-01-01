@@ -2,6 +2,8 @@ using System.Buffers.Text;
 using System.Net;
 using System.Text;
 using Microsoft.AspNetCore.Identity;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
 using StudyApp.Application.Auth;
 using StudyApp.Application.Common;
 using StudyApp.Application.Repositories;
@@ -23,9 +25,11 @@ public class AuthService : IAuthService
     private readonly IRefreshTokenRepository _refreshTokens;
     private readonly IEmailSender _email;
     private readonly AuthOptions _options;
+    private readonly ILogger<AuthService> _logger;
 
     public AuthService(UserManager<AppUser> users, RoleManager<IdentityRole<Guid>> roles, ITokenService tokens,
-        IRefreshTokenRepository refreshTokens, IEmailSender email, AuthOptions options)
+        IRefreshTokenRepository refreshTokens, IEmailSender email, AuthOptions options,
+        ILogger<AuthService>? logger = null)
     {
         _users = users;
         _roles = roles;
@@ -33,10 +37,14 @@ public class AuthService : IAuthService
         _refreshTokens = refreshTokens;
         _email = email;
         _options = options;
+        _logger = logger ?? NullLogger<AuthService>.Instance;
     }
 
     public async Task<RegisterResult> RegisterAsync(RegisterRequest request, CancellationToken ct = default)
     {
+        if (!_options.AllowRegistration)
+            throw new InvalidOperationException("New accounts are closed right now.");
+
         var email = request.Email.Trim();
 
         // validate the password before looking the email up: otherwise "weak password -> 400"
@@ -190,7 +198,7 @@ public class AuthService : IAuthService
         var token = EncodeToken(await _users.GeneratePasswordResetTokenAsync(user));
         var link = FrontendLink("reset-password", ("email", user.Email!), ("token", token));
 
-        await _email.SendAsync(user.Email!, "Reset your StudyApp password",
+        await SendEmailAsync(user.Email!, "Reset your StudyApp password",
             "<p>Someone asked to reset the password for this StudyApp account.</p>" +
             $"<p><a href=\"{WebUtility.HtmlEncode(link)}\">Choose a new password</a></p>" +
             "<p>If that was not you, ignore this email. Your password has not changed.</p>", ct);
@@ -286,7 +294,7 @@ public class AuthService : IAuthService
         var token = EncodeToken(await _users.GenerateEmailConfirmationTokenAsync(user));
         var link = FrontendLink("confirm-email", ("userId", user.Id.ToString()), ("token", token));
 
-        await _email.SendAsync(user.Email!, "Confirm your StudyApp email",
+        await SendEmailAsync(user.Email!, "Confirm your StudyApp email",
             "<p>Confirm this address to finish setting up your StudyApp account.</p>" +
             $"<p><a href=\"{WebUtility.HtmlEncode(link)}\">Confirm email</a></p>", ct);
     }
@@ -294,9 +302,23 @@ public class AuthService : IAuthService
     private Task SendAccountExistsEmailAsync(AppUser user, CancellationToken ct)
     {
         var link = FrontendLink("forgot-password", ("email", user.Email!));
-        return _email.SendAsync(user.Email!, "You already have a StudyApp account",
+        return SendEmailAsync(user.Email!, "You already have a StudyApp account",
             "<p>Someone tried to create a StudyApp account with this email, but one already exists.</p>" +
             $"<p>If it was you and you forgot your password, <a href=\"{WebUtility.HtmlEncode(link)}\">reset it here</a>.</p>", ct);
+    }
+
+    // A mail outage must not turn a successful registration into a 500, and on the reset endpoint
+    // an error for known addresses only would reveal which emails have accounts.
+    private async Task SendEmailAsync(string to, string subject, string htmlBody, CancellationToken ct)
+    {
+        try
+        {
+            await _email.SendAsync(to, subject, htmlBody, ct);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            _logger.LogError(ex, "Could not send the email \"{Subject}\"", subject);
+        }
     }
 
     private string FrontendLink(string path, params (string Key, string Value)[] query) =>

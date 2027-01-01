@@ -29,7 +29,8 @@ public class DocumentService : IDocumentService
         await _scopes.EnsureScopeAccessibleAsync(scopeId, scopeType);
 
         var id = Guid.NewGuid();
-        var storagePath = await _storage.SaveAsync("documents", $"{id}_{filename}", content);
+        filename = CleanFilename(filename);
+        var storagePath = await _storage.SaveAsync("documents", StorageName(id, filename), content);
 
         var document = new Document
         {
@@ -107,8 +108,9 @@ public class DocumentService : IDocumentService
         var document = await _repository.GetByIdAsync(id);
         if (document is null) return null;
 
+        filename = CleanFilename(filename);
         await _storage.DeleteAsync(document.StoragePath);
-        document.StoragePath = await _storage.SaveAsync("documents", $"{document.Id}_{filename}", content);
+        document.StoragePath = await _storage.SaveAsync("documents", StorageName(document.Id, filename), content);
         document.Filename = filename;
         document.ContentType = contentType;
         document.SizeBytes = sizeBytes;
@@ -126,6 +128,28 @@ public class DocumentService : IDocumentService
             Timestamp: DateTime.UtcNow));
 
         return ToDto(document);
+    }
+
+    // The name comes from the client, so it is display text only: no directories, no control
+    // characters, and short enough for the 300-character column with its extension intact.
+    private static string CleanFilename(string filename)
+    {
+        var name = filename.Replace('\\', '/').Split('/')[^1];
+        name = new string(name.Where(c => !char.IsControl(c)).ToArray()).Trim();
+        if (name.Length == 0) return "document";
+        if (name.Length <= 300) return name;
+
+        var extension = Path.GetExtension(name);
+        return extension.Length is 0 or > 20 ? name[..300] : name[..(300 - extension.Length)] + extension;
+    }
+
+    // on disk a file is only its id plus a plain extension, never the client's name
+    private static string StorageName(Guid id, string filename)
+    {
+        var extension = Path.GetExtension(filename).ToLowerInvariant();
+        return extension.Length is > 1 and <= 10 && extension[1..].All(char.IsAsciiLetterOrDigit)
+            ? $"{id}{extension}"
+            : id.ToString();
     }
 
     private static DocumentDto ToDto(Document d) =>
