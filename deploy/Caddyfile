@@ -1,0 +1,30 @@
+# SITE_ADDRESS is a domain (Caddy gets and renews the HTTPS certificate) or ":80" for a local trial.
+{$SITE_ADDRESS} {
+	encode zstd gzip
+
+	header {
+		X-Content-Type-Options nosniff
+		X-Frame-Options DENY
+		# password-reset links carry a token in the URL; never send it to another site
+		Referrer-Policy same-origin
+		-Server
+	}
+
+	handle /api/* {
+		request_body {
+			max_size 52MB
+		}
+		reverse_proxy api:8080
+	}
+
+	handle {
+		root * /srv
+		try_files {path} /index.html
+		file_server
+
+		# build output has a content hash in the name; everything else must be revalidated
+		@hashed path_regexp -[A-Z0-9]{8}\.(js|css|woff2?)$
+		header Cache-Control "no-cache"
+		header @hashed Cache-Control "public, max-age=31536000, immutable"
+	}
+}

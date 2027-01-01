@@ -20,7 +20,7 @@ COPY --from=build /app/publish .
 
 # uploaded documents/attachments (LocalFileStorage writes to <contentroot>/files);
 # docker-compose mounts a volume/bind here so files survive container rebuilds
-RUN mkdir -p /app/files
+RUN mkdir -p /app/files /app/keys && chown $APP_UID /app/files /app/keys
 
 EXPOSE 8080
 ENTRYPOINT ["dotnet", "StudyApp.Api.dll"]

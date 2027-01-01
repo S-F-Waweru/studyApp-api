@@ -2,6 +2,14 @@
 **/bin
 **/obj
 
+# secrets and folders the API image does not need
+**/.env
+**/.env.*
+**/node_modules
+documentation
+documentation-csharp
+deploy
+
 # IDE / VCS
 .git
 .idea
