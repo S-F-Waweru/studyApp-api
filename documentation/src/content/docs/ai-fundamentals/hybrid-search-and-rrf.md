@@ -107,7 +107,7 @@ Read it as:
 
 :::tip[Design decision: relevance floor before fusion]
 RRF gives **every** candidate a score, including the 24th-nearest vector that is barely
-related. StudyApp filters vector hits by `MinScore = 0.55` **before** fusion, then drops
+related. StudyApp filters vector hits by `MinScore = 0.30` **before** fusion, then drops
 fused scores below `1 / (k + FinalCount)`. In effect, a chunk must rank inside the top
 `FinalCount` (8) of at least one list. Full walkthrough in
 [Retrieval service](../../retrieval/retrieval-service/).

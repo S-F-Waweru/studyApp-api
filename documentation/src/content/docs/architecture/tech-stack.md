@@ -41,8 +41,9 @@ is no health endpoint yet.
 | Role | Default | Where configured |
 |---|---|---|
 | Chat | `gemma4:31b-cloud` via Ollama at `http://localhost:11434` | `appsettings.json` → `Ai` section, then the `AiSettings` DB row |
-| Embeddings | `nomic-embed-text` (768-dim) via Ollama | Same |
-| Vision | Falls back to the chat model unless `VisionModel` is set | `AiSettings` row only (not exposed in the settings API) |
+| Embeddings | `embeddinggemma:300m-qat-q4_0` (768-dim) via Ollama | Same |
+| Scanned pages | Tesseract on the server, pages drawn with PDFium (`PDFtoImage`) | Same |
+| Vision | Optional page reader from AI settings; otherwise an Ollama chat model | `AiSettings` row |
 
 Any provider that speaks the **Ollama** API or the **OpenAI-compatible** API works: OpenAI,
 Groq, OpenRouter, LM Studio, vLLM, llama.cpp server, and so on.

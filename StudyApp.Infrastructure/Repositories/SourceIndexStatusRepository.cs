@@ -48,17 +48,40 @@ public class SourceIndexStatusRepository : ISourceIndexStatusRepository
     }
 
     public async Task<IReadOnlyList<(string SourceType, Guid SourceId)>> GetStaleSourcesAsync(
-        int pipelineVersion, int take, CancellationToken ct = default) =>
-        await _context.VectorChunks
+        int pipelineVersion, int take, CancellationToken ct = default)
+    {
+        var stale = await _context.VectorChunks
             .Where(c => c.PipelineVersion < pipelineVersion)
             .Select(c => new { c.SourceType, c.SourceId })
             .Distinct()
             .Take(take)
-            .Select(x => ValueTuple.Create(x.SourceType, x.SourceId))
             .ToListAsync(ct);
+
+        // queued or half-read when the server stopped
+        var unfinished = new[] { IndexStatus.Pending, IndexStatus.Extracting };
+        var documents = await _context.Documents.Where(d => unfinished.Contains(d.IndexStatus)).Select(d => d.Id).Take(take).ToListAsync(ct);
+        var scribbles = await _context.Scribbles.Where(s => unfinished.Contains(s.IndexStatus)).Select(s => s.Id).Take(take).ToListAsync(ct);
+
+        // tuples are built here: Npgsql can't read a database record into one
+        return stale.Select(x => (x.SourceType, x.SourceId))
+            .Concat(documents.Select(id => ("document", id)))
+            .Concat(scribbles.Select(id => ("scribble", id)))
+            .Distinct().Take(take).ToList();
+    }
     
     
-    // SourceIndexStatusRepository additions
+    public Task MarkAllStaleAsync(CancellationToken ct = default) =>
+        _context.VectorChunks.ExecuteUpdateAsync(s => s.SetProperty(c => c.PipelineVersion, 0), ct);
+
+    public async Task ForgetContentHashAsync(string sourceType, Guid sourceId, CancellationToken ct = default)
+    {
+        if (sourceType.Equals("document", StringComparison.OrdinalIgnoreCase)
+            && await _context.Documents.FindAsync([sourceId], ct) is { } document) document.ContentHash = null;
+        if (sourceType.Equals("scribble", StringComparison.OrdinalIgnoreCase)
+            && await _context.Scribbles.FindAsync([sourceId], ct) is { } scribble) scribble.ContentHash = null;
+        await _context.SaveChangesAsync(ct);
+    }
+
     public async Task<string?> GetContentHashAsync(string sourceType, Guid sourceId, CancellationToken ct = default) =>
         sourceType.ToLowerInvariant() switch
         {

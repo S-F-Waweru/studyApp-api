@@ -12,14 +12,15 @@ sidebar:
 | .NET 10 SDK | `dotnet --version` |
 | Docker Desktop | `docker version` |
 | Ollama | `ollama --version` (or use the compose `ollama` profile) |
+| Tesseract (optional, for scanned PDFs) | `tesseract --version`. Windows: `winget install UB-Mannheim.TesseractOCR` |
 | Node 22+ | `node -v` (for the Angular client) |
 
 ## 2. Models
 
 ```bash
-ollama pull nomic-embed-text      # embeddings — must be 768-dim
+ollama pull embeddinggemma:300m-qat-q4_0 # embeddings — must be 768-dim
 ollama pull llama3.2              # or any chat model; the default config names gemma4:31b-cloud
-ollama pull llama3.2-vision       # optional: diagram/scan captioning
+ollama pull llama3.2-vision       # optional: describes diagrams
 ```
 
 ## 3. Database
@@ -94,7 +95,7 @@ curl -s -X POST localhost:5031/api/ai/test -H "Authorization: Bearer $TOKEN" \
 
 curl -s -X PUT localhost:5031/api/ai/settings -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" -d '{
   "chatProvider":"Ollama","chatBaseUrl":"http://localhost:11434","chatModel":"llama3.2","chatApiKey":null,
-  "embeddingProvider":"Ollama","embeddingBaseUrl":"http://localhost:11434","embeddingModel":"nomic-embed-text","embeddingApiKey":null }'
+  "embeddingProvider":"Ollama","embeddingBaseUrl":"http://localhost:11434","embeddingModel":"embeddinggemma:300m-qat-q4_0","embeddingApiKey":null }'
 ```
 
 (In Docker, the base URL is `http://host.docker.internal:11434`.)

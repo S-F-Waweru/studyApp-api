@@ -62,21 +62,18 @@ foreach (var page in pdf.GetPages())
     var locator = $"p.{page.Number}";
     var words = page.GetWords(NearestNeighbourWordExtractor.Instance).ToList();
 
-    if (words.Count == 0)
+    if (words.Count == 0 || (words.Count < 15 && IsMostlyImage(page))) // a scan may carry a typed stamp or page number
     {
-        // scanned page or pure diagram — hand it to the vision stage
-        foreach (var image in page.GetImages())
-            if (image.TryGetPng(out var png))
-                blocks.Add(new ExtractedBlock(BlockKind.Image, null, Current(headingStack), locator, order++, png, "image/png"));
+        // holds the page's place; TextExtractor fills in the text
+        scanned.Add(page.Number);
+        blocks.Add(new ExtractedBlock(BlockKind.Image, null, Current(headingStack), locator, order++));
         continue;
     }
 ```
 
 - **Every block gets `p.N`** as its locator, which is what makes "page 42" citations possible.
-- **A page with no words** is either scanned or pure graphics. Its images are converted to PNG
-  and become `Image` blocks for captioning (which also transcribes text: OCR via vision).
-  Images on pages that **do** have text are ignored, so embedded diagrams in normal pages
-  aren't captioned.
+- **A page with no words** (or almost none, over a full-page picture) is a scan. Its number goes into
+  `ScannedPages`, an empty `Image` block keeps its place, and [the scanned page reader](../scanned-pages/) fills in the text.
 
 ```csharp
     var lines = words

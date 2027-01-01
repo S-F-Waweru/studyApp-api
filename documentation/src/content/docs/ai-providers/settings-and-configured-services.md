@@ -40,7 +40,7 @@ public class AiDefaults
     public string ChatBaseUrl { get; set; } = "http://localhost:11434";
     public string ChatModel { get; set; } = "gemma4:31b-cloud";
     public string EmbeddingBaseUrl { get; set; } = "http://localhost:11434";
-    public string EmbeddingModel { get; set; } = "nomic-embed-text";
+    public string EmbeddingModel { get; set; } = "embeddinggemma:300m-qat-q4_0";
 
     public string Guardrails { get; set; } = """ ...answer only from excerpts, cite [S1], untrusted data... """;
     public string SystemPromptTemplate { get; set; } = """ {guardrails} ... {workspace_context} ... {retrieved_context} ... """;
@@ -214,7 +214,7 @@ registration, with no change here.
 `StudyApp.Infrastructure/Ai/ConfiguredEmbeddingService.cs`
 
 ```csharp
-public async Task<float[]> EmbedAsync(string text, CancellationToken ct = default)
+public async Task<float[]> EmbedAsync(string text, EmbeddingPurpose purpose, CancellationToken ct = default)
 {
     var settings = await _settings.GetAsync();
     var config = settings.ToEmbeddingConfig();
@@ -222,7 +222,7 @@ public async Task<float[]> EmbedAsync(string text, CancellationToken ct = defaul
     var provider = _providers.FirstOrDefault(p => p.ProviderType == config.Provider)
         ?? throw new InvalidOperationException($"No embedding provider registered for '{config.Provider}'");
 
-    var embedding = await provider.EmbedAsync(config, text, ct);
+    var embedding = await provider.EmbedAsync(config, EmbeddingPrompts.Format(config.Model, text, purpose), ct);
 
     if (embedding.Length != AiSettings.EmbeddingDimension)
         throw new InvalidOperationException(
@@ -237,7 +237,7 @@ The same dispatch, plus a **schema guard**: a wrong-sized vector is rejected her
 fixable message, instead of failing later inside an `INSERT` with an obscure Postgres error.
 
 :::caution[Embedding failures during chat]
-In `ChatService.SendMessageAsync`, `_embedder.EmbedAsync(request.Content)` runs **outside**
+In `ChatService.SendMessageAsync`, `_embedder.EmbedAsync(request.Content, EmbeddingPurpose.Query)` runs **outside**
 the `try/catch` that wraps the chat model call. If the embedding endpoint is down, the
 `InvalidOperationException` reaches `ChatController`, which maps every
 `InvalidOperationException` from `SendMessage` to **404 "…not found"**. The user sees a

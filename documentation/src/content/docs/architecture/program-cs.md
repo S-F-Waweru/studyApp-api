@@ -404,7 +404,7 @@ builder.Services.AddScoped<IRetrievalService, RetrievalService>();
 ```
 
 `RetrievalOptions` binds an optional `Retrieval` section. None exists in `appsettings.json`,
-so the C# defaults apply (`MinScore 0.55`, `FinalCount 8`, …). Override them with
+so the C# defaults apply (`MinScore 0.30`, `FinalCount 8`, …). Override them with
 environment variables such as `Retrieval__MinScore=0.6`.
 
 ## 17. Validation errors in the envelope

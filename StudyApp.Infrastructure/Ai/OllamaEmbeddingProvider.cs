@@ -1,5 +1,3 @@
-using System.Net.Http.Headers;
-using System.Net.Http.Json;
 using System.Text.Json.Serialization;
 using StudyApp.Application.Ai;
 using StudyApp.Domain.Enums;
@@ -16,28 +14,12 @@ public class OllamaEmbeddingProvider : IEmbeddingProvider
 
     public async Task<float[]> EmbedAsync(EmbeddingModelConfig config, string text, CancellationToken ct = default)
     {
-        try
-        {
-            var client = _httpClientFactory.CreateClient("ai-embeddings");
-            using var request = new HttpRequestMessage(HttpMethod.Post, $"{config.BaseUrl}/api/embeddings")
-            {
-                Content = JsonContent.Create(new { model = config.Model, prompt = text })
-            };
-            if (!string.IsNullOrEmpty(config.ApiKey))
-                request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", config.ApiKey);
+        var result = await AiHttp.SendAsync<OllamaEmbeddingResponse>(_httpClientFactory.CreateClient("ai-embeddings"),
+            HttpMethod.Post, $"{config.BaseUrl}/api/embeddings", config.ApiKey, config.Model,
+            new { model = config.Model, prompt = text }, ct);
 
-            using var response = await client.SendAsync(request, ct);
-            response.EnsureSuccessStatusCode();
-
-            var result = await response.Content.ReadFromJsonAsync<OllamaEmbeddingResponse>(ct);
-            return result?.Embedding ?? throw new InvalidOperationException("Empty embedding response from Ollama");
-        }
-        catch (HttpRequestException ex)
-        {
-            throw new InvalidOperationException(
-                $"Could not reach the Ollama-compatible endpoint at {config.BaseUrl} for embeddings with model '{config.Model}'.", ex);
-        }
+        return result.Embedding ?? throw new InvalidOperationException("Empty embedding response from Ollama");
     }
 
-    private record OllamaEmbeddingResponse([property: JsonPropertyName("embedding")] float[] Embedding);
+    private record OllamaEmbeddingResponse([property: JsonPropertyName("embedding")] float[]? Embedding);
 }

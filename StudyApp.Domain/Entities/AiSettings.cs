@@ -23,7 +23,7 @@ public class AiSettings
     public string? EmbeddingApiKey { get; set; }
     public int EmbeddingDimensions { get; set; } = EmbeddingDimension;
 
-    // Phase 5 — image captioning. Null VisionModel falls back to ChatModel.
+    // Reads badly scanned pages and describes pictures. Null VisionModel = switched off.
     public AiProviderType? VisionProvider { get; set; }
     public string? VisionBaseUrl { get; set; }
     public string? VisionModel { get; set; }

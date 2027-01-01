@@ -4,6 +4,7 @@ using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using StudyApp.Application.Embeddings;
 using StudyApp.Application.Events;
+using StudyApp.Application.Indexing;
 using StudyApp.Application.Repositories;
 using StudyApp.Application.Storage;
 using StudyApp.Domain.Entities;
@@ -29,6 +30,8 @@ public class EventProcessingWorker : BackgroundService
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
+        await RequeueStaleAsync(stoppingToken);
+
         await foreach (var domainEvent in _channel.Reader.ReadAllAsync(stoppingToken))
         {
             try
@@ -38,7 +41,40 @@ public class EventProcessingWorker : BackgroundService
             catch (Exception ex)
             {
                 _logger.LogError(ex, "Failed processing event {EventType} for {SourceId}", domainEvent.EventType, domainEvent.SourceId);
+                if (!stoppingToken.IsCancellationRequested) await MarkFailedAsync(domainEvent, ex, stoppingToken);
             }
+        }
+    }
+
+    // without this the source would show "Extracting…" forever
+    private async Task MarkFailedAsync(DomainEvent domainEvent, Exception error, CancellationToken ct)
+    {
+        // InvalidOperationException is how the AI providers explain themselves; anything else is a parser's internals
+        var reason = error is InvalidOperationException ? error.Message : "This file could not be read. It may be damaged or protected.";
+        try
+        {
+            using var scope = _scopeFactory.CreateScope();
+            await scope.ServiceProvider.GetRequiredService<ISourceIndexStatusRepository>().MarkAsync(
+                domainEvent.SourceType.ToString().ToLowerInvariant(), domainEvent.SourceId, IndexStatus.Failed.ToString(), error: reason, ct: ct);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            _logger.LogError(ex, "Could not record the failure of {SourceId}", domainEvent.SourceId);
+        }
+    }
+
+    // The queue is in memory, so a re-index cut short by a restart (or due after an upgrade) is picked up here.
+    private async Task RequeueStaleAsync(CancellationToken ct)
+    {
+        try
+        {
+            using var scope = _scopeFactory.CreateScope();
+            var queued = await scope.ServiceProvider.GetRequiredService<IIndexReindexService>().ReindexStaleAsync(500, ct);
+            if (queued > 0) _logger.LogInformation("Re-indexing {Count} sources built by an older pipeline or model", queued);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            _logger.LogError(ex, "Could not queue outdated sources for re-indexing");
         }
     }
 
@@ -71,7 +107,7 @@ public class EventProcessingWorker : BackgroundService
             return;
         }
 
-        await statusRepo.MarkAsync(sourceTypeStr, domainEvent.SourceId, IndexStatus.Extracting.ToString(), contentHash: fingerprint, ct: ct);
+        await statusRepo.MarkAsync(sourceTypeStr, domainEvent.SourceId, IndexStatus.Extracting.ToString(), ct: ct);
 
         // 2. extract (may call a vision model — hence the fingerprint check above)
         var extraction = await extractor.ExtractAsync(sourceTypeStr, domainEvent.SourceId, ct);
@@ -84,7 +120,7 @@ public class EventProcessingWorker : BackgroundService
 
         if (extraction.IsEmpty)
         {
-            await statusRepo.MarkAsync(sourceTypeStr, domainEvent.SourceId, IndexStatus.Skipped.ToString(), ct: ct);
+            await statusRepo.MarkAsync(sourceTypeStr, domainEvent.SourceId, IndexStatus.Skipped.ToString(), contentHash: fingerprint, ct: ct);
             _logger.LogInformation("No extractable content for {SourceType} {SourceId}", sourceTypeStr, domainEvent.SourceId);
             return;
         }
@@ -98,7 +134,7 @@ public class EventProcessingWorker : BackgroundService
         {
             if (!seen.Add(spec.ContentHash)) continue; // repeated headers/footers in PDFs
 
-            var embedding = await embedder.EmbedAsync(spec.Text, ct);
+            var embedding = await embedder.EmbedAsync(spec.Text, EmbeddingPurpose.Document, ct);
 
             // Image bytes are persisted here, not in the chunker, so extraction/chunking stay IO-free.
             var imagePath = spec.ImageBytes is { Length: > 0 }
@@ -129,10 +165,10 @@ public class EventProcessingWorker : BackgroundService
             });
         }
 
-        // 4. atomic swap
+        // 4. atomic swap. The fingerprint is stored only now: after a failure the source must not look unchanged
         await vectorRepo.ReplaceForSourceAsync(domainEvent.SourceId, fresh, ct);
         await statusRepo.MarkAsync(sourceTypeStr, domainEvent.SourceId, IndexStatus.Indexed.ToString(),
-                                   chunkCount: fresh.Count, pageCount: extraction.PageCount, ct: ct);
+                                   chunkCount: fresh.Count, contentHash: fingerprint, pageCount: extraction.PageCount, ct: ct);
 
         _logger.LogInformation("Indexed {Count} chunks for {SourceType} {SourceId}", fresh.Count, sourceTypeStr, domainEvent.SourceId);
     }

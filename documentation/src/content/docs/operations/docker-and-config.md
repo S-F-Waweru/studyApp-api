@@ -67,8 +67,11 @@ Environment variable form: replace `:` with `__` (`Jwt:SigningKey` → `Jwt__Sig
 | `RateLimit:LoginPerMinute` | `10` (compose 60) | Per-IP login limit |
 | `RateLimit:AccountPerMinute` | `5` (compose 20) | Per-IP account-endpoint limit |
 | `ForwardedHeaders:KnownProxies` / `KnownNetworks` | `[]` | Trust `X-Forwarded-For` only from these |
-| `Ai:ChatBaseUrl` / `ChatModel` / `EmbeddingBaseUrl` / `EmbeddingModel` / `Guardrails` / `SystemPromptTemplate` | Ollama localhost / `gemma4:31b-cloud` / … / `nomic-embed-text` / built-in | **Seed only**: the `AiSettings` row wins once saved |
+| `Ai:ChatBaseUrl` / `ChatModel` / `EmbeddingBaseUrl` / `EmbeddingModel` / `Guardrails` / `SystemPromptTemplate` | Ollama localhost / `gemma4:31b-cloud` / … / `embeddinggemma:300m-qat-q4_0` / built-in | **Seed only**: the `AiSettings` row wins once saved |
 | `Retrieval:MinScore` … `RrfK` | see [RetrievalOptions](../../retrieval/retrieval-service/#the-knobs-retrievaloptions) | Retrieval tuning |
+| `Ocr:Languages` | `eng` | Tesseract languages, e.g. `eng+fra`. Each needs its language package |
+| `Ocr:TesseractPath` | found on `PATH` or in `C:\Program Files\Tesseract-OCR` | Where the program is |
+| `Ocr:MinConfidence` / `Parallelism` | `70` / half the cores, at most 4 | Below this score a page counts as badly read / pages read at once |
 | `Otel:Endpoint` | `http://localhost:4317` | OTLP gRPC collector |
 | `ASPNETCORE_ENVIRONMENT` | `Production` | `Development` enables Scalar, the dev exception page, the ephemeral JWT key and logged email bodies |
 

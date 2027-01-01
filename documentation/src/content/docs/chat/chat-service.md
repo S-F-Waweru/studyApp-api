@@ -152,7 +152,7 @@ on the next message, and a deleted target drops out. The empty check is the secu
 ### 3. Embed and retrieve
 
 ```csharp
-    var queryEmbedding = await _embedder.EmbedAsync(request.Content);
+    var queryEmbedding = await _embedder.EmbedAsync(request.Content, EmbeddingPurpose.Query);
     var retrieval = await _retrieval.RetrieveAsync(request.Content, queryEmbedding, filter);
 ```
 

@@ -43,7 +43,8 @@ private const string Prompt =
     "Be factual and dense; do not speculate.";
 ```
 
-"Transcribe ALL text" makes captioning double as **OCR** for scanned pages and screenshots.
+"Transcribe ALL text" makes captioning double as **OCR** for screenshots. Scanned PDF pages are read by
+[Tesseract](../../indexing/scanned-pages/) first.
 "Do not speculate" reduces invented details that would later be cited as fact.
 
 ## Two wire formats for images
@@ -88,7 +89,7 @@ StudyApp implements both behind `IVisionProvider`
 - **Fingerprint first.** Captioning is the most expensive step, so the worker skips the
   whole pipeline when the source fingerprint hasn't changed
   ([The worker](../../indexing/worker/)).
-- **Vision falls back to the chat model** when no dedicated vision model is configured. This
+- **Vision falls back to the chat model** when no page reader is configured and the chat model runs in Ollama. This
   only works if the chat model is multimodal.
 
 ## Key takeaways

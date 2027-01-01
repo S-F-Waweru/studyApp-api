@@ -145,18 +145,15 @@ The fingerprint itself is computed per source type in `TextExtractor.Fingerprint
 | Scribble | SHA-256 of the **extracted** text blocks + image sizes (so moving a shape doesn't count as a change) |
 | Note | SHA-256 of title + content. But notes have no `ContentHash` column, so `GetContentHashAsync` returns `null` and notes are **always** re-indexed |
 
-:::caution[Edge case: hash written before success]
-The hash is stored when the status becomes `Extracting` (next step), **before** extraction
-succeeds. If extraction or embedding then fails, a later event with the same content finds a
-matching hash. If old chunks at the current pipeline version still exist, it skips, leaving
-**stale chunks from the previous content** in place. Storing the hash only together with the
-final `Indexed` mark would close this gap.
+:::note[The hash is stored only after success]
+The hash is saved together with the final `Indexed` (or `Skipped`) mark. If it were saved earlier, a
+failed run would make the next attempt look "unchanged" and leave chunks of the old content in place.
 :::
 
 ## Part 4: mark extracting, extract, handle failure and empty
 
 ```csharp
-    await statusRepo.MarkAsync(sourceTypeStr, domainEvent.SourceId, IndexStatus.Extracting.ToString(), contentHash: fingerprint, ct: ct);
+    await statusRepo.MarkAsync(sourceTypeStr, domainEvent.SourceId, IndexStatus.Extracting.ToString(), ct: ct);
 
     // 2. extract (may call a vision model — hence the fingerprint check above)
     var extraction = await extractor.ExtractAsync(sourceTypeStr, domainEvent.SourceId, ct);
@@ -169,7 +166,7 @@ final `Indexed` mark would close this gap.
 
     if (extraction.IsEmpty)
     {
-        await statusRepo.MarkAsync(sourceTypeStr, domainEvent.SourceId, IndexStatus.Skipped.ToString(), ct: ct);
+        await statusRepo.MarkAsync(sourceTypeStr, domainEvent.SourceId, IndexStatus.Skipped.ToString(), contentHash: fingerprint, ct: ct);
         _logger.LogInformation("No extractable content for {SourceType} {SourceId}", sourceTypeStr, domainEvent.SourceId);
         return;
     }
@@ -200,7 +197,7 @@ would keep the index truthful.
     {
         if (!seen.Add(spec.ContentHash)) continue; // repeated headers/footers in PDFs
 
-        var embedding = await embedder.EmbedAsync(spec.Text, ct);
+        var embedding = await embedder.EmbedAsync(spec.Text, EmbeddingPurpose.Document, ct);
 ```
 
 | Line | Explanation |
@@ -209,7 +206,7 @@ would keep the index truthful.
 | `new List<VectorChunk>(specs.Count)` | Pre-sized list, a small allocation optimisation |
 | `specs.Select((s, i) => (s, i))` | Pairs each spec with its index. Deconstructed in the `foreach` as `(spec, index)` |
 | `seen.Add(hash)` | `HashSet.Add` returns `false` if already present. Identical chunks (a PDF footer on every page) are embedded once |
-| `embedder.EmbedAsync(spec.Text, ct)` | One embedding call per chunk |
+| `embedder.EmbedAsync(spec.Text, EmbeddingPurpose.Document, ct)` | One embedding call per chunk |
 
 :::caution[Embedded text ≠ stored text]
 The worker embeds **`spec.Text`** (the chunk body *without* the heading breadcrumb) but stores
@@ -283,7 +280,7 @@ folder-scoped chats would search the old location.
     // 4. atomic swap
     await vectorRepo.ReplaceForSourceAsync(domainEvent.SourceId, fresh, ct);
     await statusRepo.MarkAsync(sourceTypeStr, domainEvent.SourceId, IndexStatus.Indexed.ToString(),
-                               chunkCount: fresh.Count, pageCount: extraction.PageCount, ct: ct);
+                               chunkCount: fresh.Count, contentHash: fingerprint, pageCount: extraction.PageCount, ct: ct);
 
     _logger.LogInformation("Indexed {Count} chunks for {SourceType} {SourceId}", fresh.Count, sourceTypeStr, domainEvent.SourceId);
 }
@@ -325,7 +322,7 @@ sequenceDiagram
     CH-->>W: event
     W->>X: FingerprintAsync → SHA-256(bytes)
     W->>DB: compare ContentHash + MAX(PipelineVersion)
-    W->>DB: UPDATE Document SET Extracting, ContentHash
+    W->>DB: UPDATE Document SET Extracting
     W->>X: ExtractAsync
     X->>X: detect type, read PDF → blocks
     X->>V: caption each large image
@@ -337,5 +334,5 @@ sequenceDiagram
         E-->>W: float[768]
     end
     W->>DB: BEGIN · DELETE old chunks · INSERT new · COMMIT
-    W->>DB: UPDATE Document SET Indexed, ChunkCount, PageCount
+    W->>DB: UPDATE Document SET Indexed, ContentHash, ChunkCount, PageCount
 ```

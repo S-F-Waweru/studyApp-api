@@ -5,6 +5,12 @@ sidebar:
   order: 3
 ---
 
+:::note[Changed since this page was written]
+All providers now send their requests through `AiHttp` (`StudyApp.Infrastructure/Ai/AiHttp.cs`) instead of repeating
+the `HttpRequestMessage` and `EnsureSuccessStatusCode` steps shown below. It turns failures into clear messages
+(rejected key, no credits, rate limit) and builds OpenAI-style URLs for bases with or without a version segment.
+:::
+
 The "OpenAI-compatible" API has become the common format: OpenAI itself, Groq, OpenRouter,
 Together, Mistral, DeepSeek, LM Studio, vLLM and llama.cpp's server all accept it (and
 Ollama does too, under `/v1`). One implementation reaches all of them. This is the

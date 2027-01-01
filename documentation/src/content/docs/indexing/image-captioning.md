@@ -2,7 +2,7 @@
 title: "Image captioning"
 description: "CaptionImagesAsync and ImageCaptioner line by line — size filtering, best-effort vision calls, and turning an Image block into a searchable Caption block that keeps its bytes."
 sidebar:
-  order: 6
+  order: 5.5
 ---
 
 ## Where captioning runs
@@ -10,7 +10,6 @@ sidebar:
 `TextExtractor.ExtractDocumentAsync` and `ExtractScribbleAsync` call `CaptionImagesAsync`
 whenever the extraction produced at least one `Image` block. Image blocks come from:
 
-- scanned or graphics-only **PDF pages** (`PdfTextExtractor`);
 - standalone **image uploads** (`.png`, `.jpg`, `.webp`);
 - **pasted images in Excalidraw** scenes.
 
@@ -92,7 +91,7 @@ public class ImageCaptioner : IImageCaptioner
 
 | Line | Explanation |
 |---|---|
-| `ToVisionConfig()` | Vision settings, falling back to the chat model and URL ([Provider overview](../../ai-providers/overview/#the-config-records)) |
+| `ToVisionConfig()` | The page reader, or an Ollama chat model; `null` when neither is set ([Provider overview](../../ai-providers/overview/#the-config-records)) |
 | `provider is null → null` | No provider matches the type, so skip captioning |
 | `DescribeAsync(config, image, contentType, Prompt, ct)` | One vision call per image (Ollama `images` array or OpenAI `image_url`) |
 | `IsNullOrWhiteSpace → null` | An empty reply is treated as no caption |
@@ -110,7 +109,7 @@ isn't multimodal, every caption fails (silently).
 
 ## Cost model
 
-For a 100-page scanned PDF with no text layer, every page becomes one or more images, so 100+
+Scanned PDF pages do not come here: see [Scanned pages](../scanned-pages/). A document with 100 pictures still means 100
 vision calls of several seconds each. That's why the worker checks the **fingerprint first**:
 re-uploading or re-saving the same bytes costs zero vision calls.
 

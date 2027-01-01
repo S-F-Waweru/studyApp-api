@@ -43,7 +43,7 @@ flowchart TB
 
     subgraph AI["Model providers (configurable)"]
         CH["Chat model"]
-        EM["Embedding model<br/>nomic-embed-text"]
+        EM["Embedding model<br/>EmbeddingGemma"]
         VI["Vision model"]
     end
 

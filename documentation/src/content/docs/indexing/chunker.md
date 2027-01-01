@@ -34,7 +34,7 @@ async, fully deterministic, which is ideal for unit tests.
 ## Constants
 
 ```csharp
-private const int TargetTokens = 500;      // ~2000 chars, comfortable for nomic-embed-text
+private const int TargetTokens = 500;      // ~2000 chars, well inside the embedding model's 2K context
 private const double OverlapRatio = 0.12;  // sentence-level overlap between sibling chunks
 ```
 

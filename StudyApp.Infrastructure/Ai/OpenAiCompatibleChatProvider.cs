@@ -1,5 +1,3 @@
-using System.Net.Http.Headers;
-using System.Net.Http.Json;
 using System.Text.Json.Serialization;
 using StudyApp.Application.Ai;
 using StudyApp.Application.Chat;
@@ -22,56 +20,27 @@ public class OpenAiCompatibleChatProvider : IChatProvider
         messages.AddRange(history.Select(h => (object)new { role = h.Role, content = h.Content }));
         messages.Add(new { role = "user", content = userMessage });
 
-        try
-        {
-            var client = _httpClientFactory.CreateClient("ai-chat");
-            using var request = new HttpRequestMessage(HttpMethod.Post, $"{config.BaseUrl}/v1/chat/completions")
-            {
-                Content = JsonContent.Create(new { model = config.Model, messages, stream = false })
-            };
-            if (!string.IsNullOrEmpty(config.ApiKey))
-                request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", config.ApiKey);
+        var result = await AiHttp.SendAsync<OpenAiChatResponse>(_httpClientFactory.CreateClient("ai-chat"),
+            HttpMethod.Post, AiHttp.OpenAiUrl(config.BaseUrl, "chat/completions"), config.ApiKey, config.Model,
+            new { model = config.Model, messages, stream = false });
 
-            using var response = await client.SendAsync(request);
-            response.EnsureSuccessStatusCode();
-
-            var result = await response.Content.ReadFromJsonAsync<OpenAiChatResponse>();
-            return result?.Choices.FirstOrDefault()?.Message.Content
-                ?? throw new InvalidOperationException("Empty response from the OpenAI-compatible chat endpoint");
-        }
-        catch (HttpRequestException ex)
-        {
-            throw new InvalidOperationException(
-                $"Could not reach the OpenAI-compatible endpoint at {config.BaseUrl} for model '{config.Model}'. " +
-                "Confirm the base URL and that the API key is valid.", ex);
-        }
+        return result.Choices?.FirstOrDefault()?.Message?.Content
+            ?? throw new InvalidOperationException("The model sent an empty answer.");
     }
 
     public async Task<List<string>> ListModelsAsync(ChatModelConfig config)
     {
-        try
-        {
-            var client = _httpClientFactory.CreateClient("ai-chat");
-            using var request = new HttpRequestMessage(HttpMethod.Get, $"{config.BaseUrl}/v1/models");
-            if (!string.IsNullOrEmpty(config.ApiKey))
-                request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", config.ApiKey);
+        var result = await AiHttp.SendAsync<OpenAiModelsResponse>(_httpClientFactory.CreateClient("ai-chat"),
+            HttpMethod.Get, AiHttp.OpenAiUrl(config.BaseUrl, "models"), config.ApiKey, model: null, body: null);
 
-            using var response = await client.SendAsync(request);
-            response.EnsureSuccessStatusCode();
-
-            var result = await response.Content.ReadFromJsonAsync<OpenAiModelsResponse>();
-            return result?.Data.Select(m => m.Id).OrderBy(id => id).ToList() ?? new List<string>();
-        }
-        catch (HttpRequestException ex)
-        {
-            throw new InvalidOperationException(
-                $"Could not list models from {config.BaseUrl}. Confirm the base URL and API key.", ex);
-        }
+        // Gemini lists "models/<name>" but takes the bare name in requests
+        return result.Data?.Select(m => m.Id.StartsWith("models/") ? m.Id["models/".Length..] : m.Id)
+            .OrderBy(id => id).ToList() ?? new List<string>();
     }
 
-    private record OpenAiChatResponse([property: JsonPropertyName("choices")] List<OpenAiChoice> Choices);
-    private record OpenAiChoice([property: JsonPropertyName("message")] OpenAiMessage Message);
-    private record OpenAiMessage([property: JsonPropertyName("content")] string Content);
-    private record OpenAiModelsResponse([property: JsonPropertyName("data")] List<OpenAiModel> Data);
+    private record OpenAiChatResponse([property: JsonPropertyName("choices")] List<OpenAiChoice>? Choices);
+    private record OpenAiChoice([property: JsonPropertyName("message")] OpenAiMessage? Message);
+    private record OpenAiMessage([property: JsonPropertyName("content")] string? Content);
+    private record OpenAiModelsResponse([property: JsonPropertyName("data")] List<OpenAiModel>? Data);
     private record OpenAiModel([property: JsonPropertyName("id")] string Id);
 }

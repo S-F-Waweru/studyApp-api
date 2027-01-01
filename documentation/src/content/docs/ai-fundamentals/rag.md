@@ -88,7 +88,7 @@ StudyApp uses:
 2. **Good recall.** Vector search for meaning *plus* keyword search for exact terms
    ([Hybrid search & RRF](../hybrid-search-and-rrf/)).
 3. **A relevance floor.** Drop weak matches instead of padding the prompt with noise
-   (`RetrievalOptions.MinScore = 0.55`).
+   (`RetrievalOptions.MinScore = 0.30`).
 4. **Diversity.** No single document may take over the context (`MaxPerSource = 3`).
 5. **A budget.** Cap the total source tokens (`MaxContextTokens = 6000`).
 6. **Honest prompting.** "If the excerpts don't contain the answer, say so plainly."

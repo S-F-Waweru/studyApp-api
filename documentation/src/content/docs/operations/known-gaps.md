@@ -31,16 +31,17 @@ registration, `/health`, and portable storage paths. The IDs are kept so older r
 | A3 | Heading breadcrumb isn't embedded (`spec.Text` embedded, `spec.EmbedText` stored) | `EventProcessingWorker` | Weaker vectors for context-dependent paragraphs | Embed `EmbedText`. Bump the pipeline version. [Worker](../../indexing/worker/#part-5-chunk-dedupe-embed-persist-images) |
 | A4 | Scribble images added twice → captioned twice | `TextExtractor.ExtractScribbleAsync` | Double vision cost, duplicate caption chunks | Remove the extra `Concat`. [Extraction](../../indexing/extraction/#scribbles) |
 | A5 | Chunk overlap almost never carried (`LastIndexOf('.')` finds the end, not the start, of the last sentence) | `DocumentChunker.SplitBySentences` | Boundary sentences harder to find | Search the previous `". "`. [Chunker](../../indexing/chunker/) |
-| A6 | Embedding / extraction exceptions leave the source **stuck in `Extracting`** | `EventProcessingWorker.ProcessAsync` | UI spinner times out with no error shown | `try/catch` → mark `Failed` with the message. [Overview](../../indexing/overview/) |
+| ~~A6~~ | **Fixed.** Embedding and extraction exceptions mark the source `Failed` with a reason | `EventProcessingWorker.MarkFailedAsync` | — | — |
 | A7 | `Failed`/`Skipped` keep the **previous** chunks | Worker | Chat can cite content that was replaced or erased | Delete chunks on `Skipped` (and probably `Failed`) |
-| A8 | Content hash stored before indexing succeeds | Worker (`MarkAsync(Extracting, contentHash)`) | A failed re-index may later be skipped as "unchanged" | Store the hash with `Indexed` only |
+| ~~A8~~ | **Fixed.** The content hash is stored only once indexing succeeds | `EventProcessingWorker.ProcessAsync` | — | — |
 | A9 | Huge tables are one atomic chunk | `SpreadsheetTextExtractor`, chunker | Exceeds embedding input. Consumes the whole retrieval budget | Split tables into row groups, repeating the header |
 | A10 | Keyword search uses AND semantics | `websearch_to_tsquery` | Long natural questions get no keyword hits → vector-only | OR-query for the keyword leg. [Search queries](../../retrieval/search-queries/) |
 | A11 | No query condensation for follow-ups | `ChatService` | "And how is that configured?" retrieves poorly | Rewrite with history before embedding |
 | A12 | Ollama default context length can silently truncate the prompt | provider config | Sources/system prompt dropped | Set `num_ctx` (Modelfile or `options`). [LLMs & tokens](../../ai-fundamentals/llms-and-tokens/) |
 | A13 | `IndexStatus.Unchanged` never written | Worker | Enum value unused | Mark it on fingerprint skip (documents/scribbles) |
-| A14 | Single-source reindex is a no-op when nothing changed. Switching **embedding model** isn't detected | `IndexReindexService` | Mixed-model vectors after a model change | Clear `ContentHash` before re-queueing. Re-embed all on model change. [Reindexing](../../indexing/vector-storage-and-reindex/) |
-| A15 | `DropOldest` channel can drop `*Deleted` events. Queue lost on restart | `Program.cs` channel | Ghost chunks, sources stuck `Pending` | Delete chunks synchronously, or a transactional outbox. [Events](../../indexing/events-and-channels/) |
+| ~~A14~~ | **Fixed.** Re-indexing one source always reads it again | `IndexReindexService` | — | — |
+| A15 | `DropOldest` channel can drop `*Deleted` events. (Unfinished documents and scribbles are queued again on start) | `Program.cs` channel | Ghost chunks | Delete chunks synchronously, or a transactional outbox. [Events](../../indexing/events-and-channels/) |
+| A16 | One worker handles every event, so a long scanned book holds up notes saved meanwhile | `EventProcessingWorker` | New notes reach the chat late | A second queue for scanned documents. [Scanned pages](../../indexing/scanned-pages/) |
 
 ## Robustness & API contract
 

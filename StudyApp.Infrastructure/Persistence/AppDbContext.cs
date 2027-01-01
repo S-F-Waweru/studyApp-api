@@ -138,7 +138,7 @@ public class AppDbContext : IdentityDbContext<AppUser, IdentityRole<Guid>, Guid>
             entity.Property(v => v.Locator).HasMaxLength(100);
             entity.Property(v => v.Kind).HasMaxLength(20);
             entity.Property(v => v.ContentHash).HasMaxLength(64);
-            entity.Property(v => v.Embedding).HasColumnType("vector(768)"); // nomic-embed-text dimension
+            entity.Property(v => v.Embedding).HasColumnType("vector(768)"); // AiSettings.EmbeddingDimension
             entity.HasIndex(v => v.SourceId);
             entity.HasIndex(v => new { v.ScopeId, v.ScopeType });
             entity.HasIndex(v => v.PipelineVersion);              // reindex job scans on this

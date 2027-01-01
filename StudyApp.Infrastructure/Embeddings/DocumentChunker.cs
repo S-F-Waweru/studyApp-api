@@ -22,7 +22,7 @@ public interface IDocumentChunker
 
 public class DocumentChunker : IDocumentChunker
 {
-    private const int TargetTokens = 500;      // ~2000 chars, comfortable for nomic-embed-text
+    private const int TargetTokens = 500;      // ~2000 chars, well inside the embedding model's 2K context
     private const double OverlapRatio = 0.12;  // sentence-level overlap between sibling chunks
 
     public IReadOnlyList<ChunkSpec> Chunk(IReadOnlyList<ExtractedBlock> blocks)

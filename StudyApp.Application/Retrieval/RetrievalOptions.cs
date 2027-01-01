@@ -2,7 +2,7 @@
 
 public class RetrievalOptions
 {
-    public double MinScore { get; set; } = 0.55;       // tune per embedding model; log the scores you see
+    public double MinScore { get; set; } = 0.30;       // for embeddinggemma: matches score 0.4+, unrelated text under 0.2 (nomic-embed-text needs ~0.6)
     public int VectorCandidateCount { get; set; } = 24; // over-fetch, then filter
     public int KeywordCandidateCount { get; set; } = 16;
     public int FinalCount { get; set; } = 8;

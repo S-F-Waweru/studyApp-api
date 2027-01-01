@@ -14,7 +14,7 @@ budgeted list of passages** that goes into the prompt. Theory:
 ```csharp
 public class RetrievalOptions
 {
-    public double MinScore { get; set; } = 0.55;       // tune per embedding model; log the scores you see
+    public double MinScore { get; set; } = 0.30;       // for embeddinggemma: matches score 0.4+, unrelated text under 0.2
     public int VectorCandidateCount { get; set; } = 24; // over-fetch, then filter
     public int KeywordCandidateCount { get; set; } = 16;
     public int FinalCount { get; set; } = 8;
@@ -34,7 +34,7 @@ without code changes.
 ```mermaid
 flowchart LR
     Q["query + embedding<br/>+ RetrievalFilter"] --> V["vector top-24"]
-    V --> F1["drop cosine &lt; 0.55"]
+    V --> F1["drop cosine &lt; 0.30"]
     Q --> K["keyword top-16<br/>(if hybrid)"]
     F1 --> R["RRF fuse<br/>Σ 1/(60+rank)"]
     K --> R
@@ -52,9 +52,8 @@ public async Task<RetrievalResult> RetrieveAsync(string query, float[] queryEmbe
 {
     // relevance floor first: RRF gives every candidate a rank, so a bad nearest
     // neighbour would otherwise be promoted just for showing up in the list
-    var vectorHits = (await _chunks.SearchVectorAsync(queryEmbedding, filter, _options.VectorCandidateCount, ct))
-        .Where(hit => hit.Score >= _options.MinScore)
-        .ToList();
+    var candidates = await _chunks.SearchVectorAsync(queryEmbedding, filter, _options.VectorCandidateCount, ct);
+    var vectorHits = candidates.Where(hit => hit.Score >= _options.MinScore).ToList();
 
     var lists = new List<IReadOnlyList<ScoredChunk>> { vectorHits };
 
@@ -63,13 +62,18 @@ public async Task<RetrievalResult> RetrieveAsync(string query, float[] queryEmbe
         var keywordHits = await _chunks.SearchKeywordAsync(query, filter, _options.KeywordCandidateCount, ct);
         if (keywordHits.Count > 0) lists.Add(keywordHits);
     }
+
+    if (vectorHits.Count == 0 && lists.Count == 1)
+        lists[0] = candidates.Where(hit => hit.Score >= _options.MinScore * 2 / 3).ToList();
 ```
 
 - **Nearest isn't the same as relevant.** In a workspace about Kubernetes, the nearest chunk to
-  "banana bread recipe" is still *some* Kubernetes chunk, at cosine ~0.3. The floor (0.55 for
-  `nomic-embed-text`) removes it. This value is **model-specific**: other embedding models have
+  "banana bread recipe" is still *some* Kubernetes chunk, at cosine ~0.1. The floor (0.30 for
+  `embeddinggemma`) removes it. This value is **model-specific**: other embedding models have
   different score ranges. Tune it by logging scores for good and bad matches
   ([Lab 1, step 4](../../ai-fundamentals/lab-first-ai-calls/#step-4--experiment)).
+- **Broad requests get a second chance.** "Summarize my notes" resembles no passage in particular. When
+  neither search finds anything, the closest chunks above two thirds of the floor are used instead.
 - The keyword list has **no** floor of its own. A full-text match is already evidence.
 - `lists` is a list of ranked lists, ready for fusion.
 
@@ -206,7 +210,7 @@ Question: "What does kube-proxy do?" (scope: one workspace; illustrative numbers
 | Stage | Result |
 |---|---|
 | Vector top-24 | 24 chunks, cosine 0.81 → 0.42 |
-| Floor ≥ 0.55 | 11 chunks remain |
+| Floor ≥ 0.30 | 11 chunks remain |
 | Keyword top-16 | 3 chunks contain `kube-proxy` (one is the vector #1, one is vector #9, one wasn't in the vector list) |
 | RRF | vector #1 + keyword #1 = 0.0328 (top), vector #9 + keyword #2 = 0.0306, … |
 | Threshold ≥ 0.0147 | 9 chunks |

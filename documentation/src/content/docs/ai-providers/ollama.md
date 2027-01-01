@@ -5,6 +5,12 @@ sidebar:
   order: 2
 ---
 
+:::note[Changed since this page was written]
+All providers now send their requests through `AiHttp` (`StudyApp.Infrastructure/Ai/AiHttp.cs`) instead of repeating
+the `HttpRequestMessage` and `EnsureSuccessStatusCode` steps shown below. It turns failures into clear messages
+(rejected key, no credits, rate limit) and builds OpenAI-style URLs for bases with or without a version segment.
+:::
+
 [Ollama](https://ollama.com) runs open models locally behind a small HTTP API on port
 11434. StudyApp uses three endpoints:
 

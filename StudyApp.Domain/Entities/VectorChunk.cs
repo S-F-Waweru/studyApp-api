@@ -25,6 +25,6 @@ public class VectorChunk
     
     
     
-    public Vector Embedding { get; set; } = default!;      // pgvector column, 768 dims for nomic-embed-text
+    public Vector Embedding { get; set; } = default!;      // pgvector column, 768 dims, see AiSettings.EmbeddingDimension
     public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
 }

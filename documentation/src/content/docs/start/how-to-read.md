@@ -89,6 +89,6 @@ compare your version with the real one.
 
 - .NET 10 SDK
 - Docker Desktop (Postgres 17 + pgvector runs in a container)
-- [Ollama](https://ollama.com) running locally, with `ollama pull nomic-embed-text` and a
+- [Ollama](https://ollama.com) running locally, with `ollama pull embeddinggemma:300m-qat-q4_0` and a
   chat model (for example `ollama pull llama3.2`)
 - Node.js 22+ for the Angular client

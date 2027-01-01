@@ -43,6 +43,7 @@ using OpenTelemetry.Resources;
 using OpenTelemetry.Trace;
 using StudyApp.Api.Filters;
 using StudyApp.Api.Identity;
+using StudyApp.Infrastructure.Embeddings.Ocr;
 using StudyApp.Infrastructure.Embeddings.Readers;
 using System.Net;
 using Microsoft.AspNetCore.HttpOverrides;
@@ -265,6 +266,9 @@ builder.Services.AddSingleton<SpreadsheetTextExtractor>();
 builder.Services.AddSingleton<MarkdownTextExtractor>();
 builder.Services.AddSingleton<ScribbleCanvasExtractor>();
 builder.Services.AddScoped<IImageCaptioner, ImageCaptioner>();
+builder.Services.AddSingleton(builder.Configuration.GetSection("Ocr").Get<OcrOptions>() ?? new OcrOptions());
+builder.Services.AddSingleton<IOcrEngine, TesseractOcr>();
+builder.Services.AddScoped<IScannedPageReader, ScannedPageReader>();
 
 // AI settings — defaults from appsettings "Ai"; once saved via /api/ai/settings the DB row wins
 builder.Services.AddSingleton(builder.Configuration.GetSection("Ai").Get<AiDefaults>() ?? new AiDefaults());
@@ -335,7 +339,7 @@ var app = builder.Build();
 if (builder.Configuration.GetValue("Db:MigrateOnStartup", false))
 {
     using var scope = app.Services.CreateScope();
-    await scope.ServiceProvider.GetRequiredService<AppDbContext>().Database.MigrateAsync();
+    await scope.ServiceProvider.GetRequiredService<AppDbContext>().MigrateAndReloadTypesAsync();
 }
 
 // first, so everything after it (rate limiter included) sees the real client IP

@@ -29,8 +29,8 @@ An embedding model is different from a chat model:
 | Speed | Seconds per answer | Milliseconds per chunk |
 | Used in StudyApp for | Writing the answer, describing images | Indexing every chunk, embedding every question |
 
-StudyApp's default embedding model is **`nomic-embed-text`** running in Ollama. It
-produces **768-dimensional** vectors and has a long input window (8,192 tokens).
+StudyApp's default embedding model is **`embeddinggemma:300m-qat-q4_0`** running in Ollama. It
+produces **768-dimensional** vectors and reads up to 2,048 tokens per passage.
 
 ## Dimensions are a schema decision
 
@@ -42,7 +42,7 @@ column has to match it exactly. StudyApp hard-codes 768 in three places, all con
 public const int EmbeddingDimension = 768;
 
 // StudyApp.Infrastructure/Persistence/AppDbContext.cs
-entity.Property(v => v.Embedding).HasColumnType("vector(768)"); // nomic-embed-text dimension
+entity.Property(v => v.Embedding).HasColumnType("vector(768)"); // AiSettings.EmbeddingDimension
 ```
 
 And at runtime, `ConfiguredEmbeddingService` refuses vectors of the wrong size before they
@@ -101,9 +101,9 @@ The question and the chunks **must use the same model** so they live in the same
 space.
 
 :::note[Asymmetric prefixes]
-Some embedding models are trained with task prefixes. `nomic-embed-text`, for example,
-recommends `search_query: ` for questions and `search_document: ` for passages. StudyApp
-doesn't add prefixes. Adding them usually improves retrieval a little, but it changes every
+Some embedding models are trained with task prefixes. EmbeddingGemma expects
+`task: search result | query: ` before questions and `title: none | text: ` before passages.
+`EmbeddingPrompts` adds the right pair for the configured model. Changing a prefix changes every
 vector, so it needs a pipeline version bump and a full re-index.
 :::
 
