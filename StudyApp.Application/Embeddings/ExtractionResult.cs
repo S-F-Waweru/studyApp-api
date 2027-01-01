@@ -16,7 +16,8 @@ public record ExtractionResult(
      IReadOnlyList<ExtractedBlock> Blocks,
      int? PageCount = null,
      string? FailureReason = null,
-     string? SuggestedTitle = null
+     string? SuggestedTitle = null,
+     IReadOnlyList<int>? ScannedPages = null // page numbers that are only a picture of text
      ){
      public static ExtractionResult Failed (string reason) =>  new(Array.Empty<ExtractedBlock>(), FailureReason:reason);
 

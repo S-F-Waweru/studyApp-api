@@ -30,6 +30,8 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Threading.RateLimiting;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
+using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.DataProtection;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.IdentityModel.Tokens;
 using StudyApp.Application.Auth;
@@ -39,8 +41,14 @@ using OpenTelemetry.Logs;
 using OpenTelemetry.Metrics;
 using OpenTelemetry.Resources;
 using OpenTelemetry.Trace;
+using StudyApp.Api.Filters;
+using StudyApp.Api.Identity;
+using StudyApp.Infrastructure.Embeddings.Ocr;
 using StudyApp.Infrastructure.Embeddings.Readers;
-using StudyApp.Infrastructure.Identity;
+using System.Net;
+using Microsoft.AspNetCore.HttpOverrides;
+using StudyApp.Api;
+using StudyApp.Infrastructure.Email;
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -69,11 +77,15 @@ builder.Logging.AddOpenTelemetry(logging =>
     logging.AddOtlpExporter(otlp => otlp.Endpoint = new Uri(otelEndpoint));
 });
 
+// only needed when the Angular app is served from another origin (ng serve); behind the
+// production proxy both share one origin and Cors:Origins can stay empty
+var corsOrigins = (builder.Configuration.GetSection("Cors:Origins").Get<string[]>() ?? [])
+    .Where(o => !string.IsNullOrWhiteSpace(o)).ToArray();
 builder.Services.AddCors(options => {
     options.AddPolicy("AllowAngular", policy =>
     {
         policy
-        .WithOrigins("http://localhost:4200")
+        .WithOrigins(corsOrigins)
         .AllowAnyHeader()
         .AllowAnyMethod();
     });
@@ -91,10 +103,6 @@ builder.Services.AddScoped<INoteService, NoteService>();
 builder.Services.AddScoped<IScribbleRepository, ScribbleRepository>();
 builder.Services.AddScoped<INoteScribbleLinkRepository, NoteScribbleLinkRepository>();
 builder.Services.AddScoped<IScribbleService, ScribbleService>();
-//app-settings configurations
-builder.Services.Configure<JwtOptions>(builder.Configuration.GetSection("Jwt"));
-builder.Services.AddSingleton(sp => sp.GetRequiredService<IOptions<JwtOptions>>().Value);
-
 
 // Postgres + pgvector — matches "Default" from appsettings.json
 builder.Services.AddDbContext<AppDbContext>(options =>
@@ -117,20 +125,22 @@ if (string.IsNullOrWhiteSpace(jwt.SigningKey))
     Console.WriteLine("JWT: no Jwt:SigningKey configured — generated an ephemeral development key.");
 }
 
+// HMAC-SHA256 needs at least 256 bits; check here so a short key stops the app at boot
+// instead of surfacing as a 500 on the first login (TokenService enforces the same rule)
+if (Encoding.UTF8.GetByteCount(jwt.SigningKey) < 32)
+    throw new InvalidOperationException("Jwt:SigningKey must be at least 32 bytes.");
+
 builder.Services.AddSingleton(jwt);
 
-builder.Services.AddIdentityCore<AppUser>(options =>
-    {
-        options.User.RequireUniqueEmail = true;
-        options.Password.RequiredLength = 10;
-        options.Password.RequireDigit = true;
-        options.Password.RequireLowercase = true;
-        options.Password.RequireUppercase = true;
-        options.Password.RequireNonAlphanumeric = false;
-        options.Lockout.AllowedForNewUsers = true;
-        options.Lockout.MaxFailedAccessAttempts = 5;
-        options.Lockout.DefaultLockoutTimeSpan = TimeSpan.FromMinutes(15);
-    })
+// Confirmation and reset links are protected with these keys. A container's file system is
+// replaced on every deploy, so production must keep them on a volume or pending links break.
+var keysPath = builder.Configuration["DataProtection:KeysPath"];
+if (!string.IsNullOrWhiteSpace(keysPath))
+    builder.Services.AddDataProtection()
+        .SetApplicationName("StudyApp")
+        .PersistKeysToFileSystem(new DirectoryInfo(keysPath));
+
+builder.Services.AddIdentityCore<AppUser>(IdentitySetup.ConfigureOptions)
     .AddRoles<IdentityRole<Guid>>()
     .AddEntityFrameworkStores<AppDbContext>()
     .AddDefaultTokenProviders();
@@ -148,7 +158,11 @@ builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
             ValidateIssuerSigningKey = true,
             IssuerSigningKey = new SymmetricSecurityKey(Encoding.UTF8.GetBytes(jwt.SigningKey)),
             ValidateLifetime = true,
-            ClockSkew = TimeSpan.Zero
+            ClockSkew = TimeSpan.Zero,
+            // MapInboundClaims=false leaves claims under their JWT names, so tell the handler
+            // which ones carry the name and roles — otherwise [Authorize(Roles=...)] never matches
+            NameClaimType = "sub",
+            RoleClaimType = TokenService.RoleClaim
         };
     });
 
@@ -158,12 +172,23 @@ builder.Services.AddRateLimiter(options =>
 {
     options.RejectionStatusCode = StatusCodes.Status429TooManyRequests; // the default is 503
 
-    options.AddPolicy("login", context =>
+    // RemoteIpAddress is the real client only if UseForwardedHeaders trusts the proxy in front
+    options.AddPolicy(RateLimitPolicies.Login, context =>
         RateLimitPartition.GetFixedWindowLimiter(
             partitionKey: context.Connection.RemoteIpAddress?.ToString() ?? "unknown",
             factory: _ => new FixedWindowRateLimiterOptions
             {
                 PermitLimit = builder.Configuration.GetValue("RateLimit:LoginPerMinute", 10),
+                Window = TimeSpan.FromMinutes(1),
+                QueueLimit = 0
+            }));
+
+    options.AddPolicy(RateLimitPolicies.Account, context =>
+        RateLimitPartition.GetFixedWindowLimiter(
+            partitionKey: context.Connection.RemoteIpAddress?.ToString() ?? "unknown",
+            factory: _ => new FixedWindowRateLimiterOptions
+            {
+                PermitLimit = builder.Configuration.GetValue("RateLimit:AccountPerMinute", 5),
                 Window = TimeSpan.FromMinutes(1),
                 QueueLimit = 0
             }));
@@ -177,10 +202,47 @@ builder.Services.AddRateLimiter(options =>
     };
 });
 
-builder.Services.AddAuthorization();
+builder.Services.AddAuthorization(options =>
+{
+    // every endpoint requires a valid token unless it opts out with [AllowAnonymous]
+    options.FallbackPolicy = new AuthorizationPolicyBuilder()
+        .RequireAuthenticatedUser()
+        .Build();
+});
 builder.Services.AddScoped<ITokenService, TokenService>();
 builder.Services.AddScoped<IAuthService, AuthService>();
 builder.Services.AddScoped<IRefreshTokenRepository, RefreshTokenRepository>();
+builder.Services.AddHttpContextAccessor();
+builder.Services.AddScoped<ICurrentUser, HttpContextCurrentUser>();
+builder.Services.AddScoped<IOwnershipFilterBypass, OwnershipFilterBypass>();
+
+builder.Services.AddSingleton(builder.Configuration.GetSection(AuthOptions.SectionName).Get<AuthOptions>() ?? new AuthOptions());
+
+// real SMTP when Email:Host is set; otherwise emails are logged (bodies only in Development)
+var emailOptions = builder.Configuration.GetSection(EmailOptions.SectionName).Get<EmailOptions>() ?? new EmailOptions();
+if (string.IsNullOrWhiteSpace(emailOptions.Host))
+{
+    builder.Services.AddSingleton<IEmailSender, LoggingEmailSender>();
+}
+else
+{
+    builder.Services.AddSingleton(emailOptions);
+    builder.Services.AddSingleton<IEmailSender, SmtpEmailSender>();
+}
+
+// Behind a reverse proxy every request arrives from the proxy's IP, which would put all users
+// in one rate-limit bucket. Only proxies listed here are trusted to report the client IP via
+// X-Forwarded-For; with none configured the header is ignored (it is trivially spoofable).
+var knownProxies = builder.Configuration.GetSection("ForwardedHeaders:KnownProxies").Get<string[]>() ?? [];
+var knownNetworks = builder.Configuration.GetSection("ForwardedHeaders:KnownNetworks").Get<string[]>() ?? [];
+builder.Services.Configure<ForwardedHeadersOptions>(options =>
+{
+    if (knownProxies.Length == 0 && knownNetworks.Length == 0) return;
+
+    options.ForwardedHeaders = ForwardedHeaders.XForwardedFor | ForwardedHeaders.XForwardedProto;
+    foreach (var proxy in knownProxies) options.KnownProxies.Add(IPAddress.Parse(proxy));
+    foreach (var network in knownNetworks) options.KnownIPNetworks.Add(System.Net.IPNetwork.Parse(network));
+});
 
 // event queue — bounded so a burst of autosaves cannot exhaust memory
 builder.Services.AddSingleton(Channel.CreateBounded<DomainEvent>(new BoundedChannelOptions(10_000)
@@ -204,6 +266,9 @@ builder.Services.AddSingleton<SpreadsheetTextExtractor>();
 builder.Services.AddSingleton<MarkdownTextExtractor>();
 builder.Services.AddSingleton<ScribbleCanvasExtractor>();
 builder.Services.AddScoped<IImageCaptioner, ImageCaptioner>();
+builder.Services.AddSingleton(builder.Configuration.GetSection("Ocr").Get<OcrOptions>() ?? new OcrOptions());
+builder.Services.AddSingleton<IOcrEngine, TesseractOcr>();
+builder.Services.AddScoped<IScannedPageReader, ScannedPageReader>();
 
 // AI settings — defaults from appsettings "Ai"; once saved via /api/ai/settings the DB row wins
 builder.Services.AddSingleton(builder.Configuration.GetSection("Ai").Get<AiDefaults>() ?? new AiDefaults());
@@ -259,11 +324,13 @@ builder.Services.Configure<ApiBehaviorOptions>(options =>
     };
 });
 
-builder.Services.AddControllers()
+builder.Services.AddControllers(options => options.Filters.Add<ResourceNotFoundExceptionFilter>())
     .AddJsonOptions(options =>
         options.JsonSerializerOptions.Converters.Add(new JsonStringEnumConverter()));
 builder.Services.AddEndpointsApiExplorer();
 builder.Services.AddOpenApi();
+builder.Services.AddHealthChecks()
+    .AddNpgSql(builder.Configuration.GetConnectionString("Default")!, name: "database");
 
 var app = builder.Build();
 
@@ -272,8 +339,36 @@ var app = builder.Build();
 if (builder.Configuration.GetValue("Db:MigrateOnStartup", false))
 {
     using var scope = app.Services.CreateScope();
-    await scope.ServiceProvider.GetRequiredService<AppDbContext>().Database.MigrateAsync();
+    await scope.ServiceProvider.GetRequiredService<AppDbContext>().MigrateAndReloadTypesAsync();
 }
+
+// first, so everything after it (rate limiter included) sees the real client IP
+app.UseForwardedHeaders();
+
+if (!app.Environment.IsDevelopment())
+{
+    app.UseExceptionHandler(errorApp => errorApp.Run(context =>
+    {
+        context.Response.StatusCode = StatusCodes.Status500InternalServerError;
+        return context.Response.WriteAsJsonAsync(ApiResponse<object>.Fail(500, "An unexpected error occurred."));
+    }));
+}
+
+// errors raised outside controllers (401/403 from authorization, unmatched routes) have no body;
+// give them the same envelope as everything else
+app.UseStatusCodePages(context =>
+{
+    var status = context.HttpContext.Response.StatusCode;
+    var message = status switch
+    {
+        StatusCodes.Status401Unauthorized => "Sign in to continue.",
+        StatusCodes.Status403Forbidden => "You don't have access to this.",
+        StatusCodes.Status404NotFound => "Not found.",
+        StatusCodes.Status413PayloadTooLarge => "That file is too large.",
+        _ => "The request could not be completed."
+    };
+    return context.HttpContext.Response.WriteAsJsonAsync(ApiResponse<object>.Fail(status, message));
+});
 
 app.UseCors("AllowAngular");
 
@@ -288,26 +383,12 @@ app.UseRateLimiter();
 
 if (app.Environment.IsDevelopment())
 {
-    app.MapOpenApi();
-    app.MapScalarApiReference();
+    // the fallback authorization policy covers these endpoints too — without opting out
+    // the docs UI returns 401 while every other symptom looks healthy
+    app.MapOpenApi().AllowAnonymous();
+    app.MapScalarApiReference().AllowAnonymous();
 }
 
-if (!app.Environment.IsDevelopment())
-{
-    app.UseExceptionHandler(errorApp =>
-    {
-        errorApp.Run(async context =>
-        {
-            context.Response.StatusCode = StatusCodes.Status500InternalServerError;
-            context.Response.ContentType = "application/problem+json";
-            await context.Response.WriteAsJsonAsync(new
-            {
-                title = "An unexpected error occurred.",
-                status = 500
-            });
-        });
-    });
-}
-
+app.MapHealthChecks("/health").AllowAnonymous();
 app.MapControllers();
 app.Run();

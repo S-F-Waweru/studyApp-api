@@ -1,5 +1,3 @@
-using System.Net.Http.Headers;
-using System.Net.Http.Json;
 using System.Text.Json.Serialization;
 using StudyApp.Application.Ai;
 using StudyApp.Application.Chat;
@@ -21,53 +19,23 @@ public class OllamaChatProvider : IChatProvider
         messages.AddRange(history.Select(h => (object)new { role = h.Role, content = h.Content }));
         messages.Add(new { role = "user", content = userMessage });
 
-        try
-        {
-            var client = _httpClientFactory.CreateClient("ai-chat");
-            using var request = new HttpRequestMessage(HttpMethod.Post, $"{config.BaseUrl}/api/chat")
-            {
-                Content = JsonContent.Create(new { model = config.Model, messages, stream = false })
-            };
-            if (!string.IsNullOrEmpty(config.ApiKey))
-                request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", config.ApiKey);
+        var result = await AiHttp.SendAsync<OllamaChatResponse>(_httpClientFactory.CreateClient("ai-chat"),
+            HttpMethod.Post, $"{config.BaseUrl}/api/chat", config.ApiKey, config.Model,
+            new { model = config.Model, messages, stream = false });
 
-            using var response = await client.SendAsync(request);
-            response.EnsureSuccessStatusCode();
-
-            var result = await response.Content.ReadFromJsonAsync<OllamaChatResponse>();
-            return result?.Message.Content ?? throw new InvalidOperationException("Empty response from Ollama chat");
-        }
-        catch (HttpRequestException ex)
-        {
-            throw new InvalidOperationException(
-                $"Could not reach the Ollama-compatible endpoint at {config.BaseUrl} for model '{config.Model}'. " +
-                "Confirm the base URL, that the endpoint is running/authorized, and that the model is pulled.", ex);
-        }
+        return result.Message?.Content ?? throw new InvalidOperationException("The model sent an empty answer.");
     }
 
     public async Task<List<string>> ListModelsAsync(ChatModelConfig config)
     {
-        try
-        {
-            var client = _httpClientFactory.CreateClient("ai-chat");
-            using var request = new HttpRequestMessage(HttpMethod.Get, $"{config.BaseUrl}/api/tags");
-            if (!string.IsNullOrEmpty(config.ApiKey))
-                request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", config.ApiKey);
+        var result = await AiHttp.SendAsync<OllamaTagsResponse>(_httpClientFactory.CreateClient("ai-chat"),
+            HttpMethod.Get, $"{config.BaseUrl}/api/tags", config.ApiKey, model: null, body: null);
 
-            using var response = await client.SendAsync(request);
-            response.EnsureSuccessStatusCode();
-
-            var result = await response.Content.ReadFromJsonAsync<OllamaTagsResponse>();
-            return result?.Models.Select(m => m.Name).OrderBy(n => n).ToList() ?? new List<string>();
-        }
-        catch (HttpRequestException ex)
-        {
-            throw new InvalidOperationException($"Could not list models from Ollama at {config.BaseUrl}.", ex);
-        }
+        return result.Models?.Select(m => m.Name).OrderBy(n => n).ToList() ?? new List<string>();
     }
 
-    private record OllamaChatResponse([property: JsonPropertyName("message")] OllamaMessage Message);
-    private record OllamaMessage([property: JsonPropertyName("content")] string Content);
-    private record OllamaTagsResponse([property: JsonPropertyName("models")] List<OllamaModel> Models);
+    private record OllamaChatResponse([property: JsonPropertyName("message")] OllamaMessage? Message);
+    private record OllamaMessage([property: JsonPropertyName("content")] string? Content);
+    private record OllamaTagsResponse([property: JsonPropertyName("models")] List<OllamaModel>? Models);
     private record OllamaModel([property: JsonPropertyName("name")] string Name);
 }

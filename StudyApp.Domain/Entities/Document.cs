@@ -2,7 +2,7 @@ using StudyApp.Domain.Enums;
 
 namespace StudyApp.Domain.Entities;
 
-public class Document
+public class Document : IOwnedEntity
 {
     public Guid Id { get; set; } = Guid.NewGuid();
     public Guid? OwnerUserId { get; set; } 

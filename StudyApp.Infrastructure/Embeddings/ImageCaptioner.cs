@@ -28,6 +28,7 @@ public class ImageCaptioner : IImageCaptioner
     public async Task<string?> CaptionAsync(byte[] image, string contentType, CancellationToken ct = default)
     {
         var config = (await _settings.GetAsync()).ToVisionConfig();
+        if (config is null) return null;
         var provider = _providers.FirstOrDefault(p => p.ProviderType == config.Provider);
         if (provider is null) return null; // no vision model -> caller marks the page Skipped
 

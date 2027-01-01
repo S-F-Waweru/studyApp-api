@@ -1,4 +1,4 @@
-﻿using System.IdentityModel.Tokens.Jwt;
+using System.IdentityModel.Tokens.Jwt;
 using System.Security.Claims;
 using System.Security.Cryptography;
 using System.Text;
@@ -24,17 +24,22 @@ public class TokenService: ITokenService
        );
     }
     
-    public (string Token, DateTime ExpiresAtUtc) CreateAccessToken(Guid userId, string email)
+    // Program.cs sets RoleClaimType to this, so [Authorize(Roles = ...)] reads it directly
+    public const string RoleClaim = "role";
+
+    public (string Token, DateTime ExpiresAtUtc) CreateAccessToken(Guid userId, string email, IEnumerable<string> roles)
     {
         var expires = DateTime.UtcNow.AddMinutes(_options.AccessTokenMinutes);
 
 
-        var claims = new[]
+        var claims = new List<Claim>
         {
-            new Claim(JwtRegisteredClaimNames.Sub, userId.ToString()),
-            new Claim(JwtRegisteredClaimNames.Email, email),
-            new Claim(JwtRegisteredClaimNames.Jti, Guid.NewGuid().ToString())
+            new(JwtRegisteredClaimNames.Sub, userId.ToString()),
+            new(JwtRegisteredClaimNames.Email, email),
+            new(JwtRegisteredClaimNames.Jti, Guid.NewGuid().ToString())
         };
+        // roles ride in the token, so a role change takes effect on the next refresh (≤ AccessTokenMinutes)
+        claims.AddRange(roles.Select(role => new Claim(RoleClaim, role)));
         
         var token = new JwtSecurityToken(
             issuer: _options.Issuer,

@@ -2,7 +2,7 @@ using StudyApp.Domain.Enums;
 
 namespace StudyApp.Domain.Entities;
 
-public class Scribble
+public class Scribble : IOwnedEntity
 {
     public Guid Id { get; set; } = Guid.NewGuid();
     

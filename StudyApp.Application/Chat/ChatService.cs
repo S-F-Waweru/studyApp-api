@@ -105,7 +105,7 @@ public class ChatService : IChatService
         if (filter.IsEmpty)
             throw new ScopeUnavailableException("The selected chat scope no longer contains any material.");
 
-        var queryEmbedding = await _embedder.EmbedAsync(request.Content);
+        var queryEmbedding = await _embedder.EmbedAsync(request.Content, EmbeddingPurpose.Query);
         var retrieval = await _retrieval.RetrieveAsync(request.Content, queryEmbedding, filter);
 
         var recent = await _messages.GetRecentAsync(chatSessionId, HistoryLimit);

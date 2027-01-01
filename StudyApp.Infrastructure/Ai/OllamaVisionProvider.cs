@@ -1,6 +1,4 @@
-﻿using System.Net.Http.Headers;
-using System.Net.Http.Json;
-using System.Text.Json.Serialization;
+﻿using System.Text.Json.Serialization;
 using StudyApp.Application.Ai;
 using StudyApp.Domain.Enums;
 
@@ -17,26 +15,14 @@ public class OllamaVisionProvider : IVisionProvider
         string prompt, CancellationToken ct = default)
     {
         var client = _factory.CreateClient("ai-chat");
-        using var request = new HttpRequestMessage(HttpMethod.Post, $"{config.BaseUrl}/api/chat")
-        {
-            Content = JsonContent.Create(new
+        var result = await AiHttp.SendAsync<OllamaVisionResponse>(client, HttpMethod.Post, $"{config.BaseUrl}/api/chat",
+            config.ApiKey, config.Model, new
             {
                 model = config.Model,
                 stream = false,
-                messages = new[]
-                {
-                    new { role = "user", content = prompt, images = new[] { Convert.ToBase64String(image) } }
-                }
-            })
-        };
-        if (!string.IsNullOrEmpty(config.ApiKey))
-            request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", config.ApiKey);
-
-        using var response = await client.SendAsync(request, ct);
-        response.EnsureSuccessStatusCode();
-
-        var result = await response.Content.ReadFromJsonAsync<OllamaVisionResponse>(cancellationToken: ct);
-        return result?.Message.Content ?? string.Empty;
+                messages = new[] { new { role = "user", content = prompt, images = new[] { Convert.ToBase64String(image) } } }
+            }, ct);
+        return result.Message.Content ?? string.Empty;
     }
 
     private record OllamaVisionResponse([property: JsonPropertyName("message")] OllamaMessage Message);

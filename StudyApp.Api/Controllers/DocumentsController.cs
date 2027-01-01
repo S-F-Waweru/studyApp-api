@@ -12,6 +12,10 @@ public class DocumentsController : ApiControllerBase
 
     public DocumentsController(IDocumentService service) => _service = service;
 
+    private const long MaxUploadBytes = 50 * 1024 * 1024; // keep in step with max_size in deploy/Caddyfile
+
+    [RequestSizeLimit(MaxUploadBytes)]
+    [RequestFormLimits(MultipartBodyLengthLimit = MaxUploadBytes)]
     [HttpPost("upload")]
     public async Task<IActionResult> Upload([FromForm] Guid scopeId, [FromForm] ScopeType scopeType, IFormFile file)
     {

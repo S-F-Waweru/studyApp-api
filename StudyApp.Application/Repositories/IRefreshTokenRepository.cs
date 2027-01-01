@@ -1,4 +1,4 @@
-﻿using StudyApp.Domain.Entities;
+using StudyApp.Domain.Entities;
 
 namespace StudyApp.Application.Repositories;
 
@@ -8,8 +8,9 @@ public interface IRefreshTokenRepository
 
     Task<RefreshToken?> GetByHashAsync(string tokenHash, CancellationToken ct = default);
 
-    // revokes the presented token and inserts its replacement in one SaveChanges
-    Task RotateAsync(RefreshToken current, RefreshToken replacement, CancellationToken ct = default);
+    // revokes the presented token and inserts its replacement in one transaction.
+    // false = the token was revoked concurrently (someone else rotated it first); nothing is inserted.
+    Task<bool> RotateAsync(RefreshToken current, RefreshToken replacement, CancellationToken ct = default);
 
     Task RevokeFamilyAsync(Guid familyId, string reason, CancellationToken ct = default);
 

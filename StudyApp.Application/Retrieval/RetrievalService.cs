@@ -20,9 +20,8 @@ public class RetrievalService : IRetrievalService
     {
         // relevance floor first: RRF gives every candidate a rank, so a bad nearest
         // neighbour would otherwise be promoted just for showing up in the list
-        var vectorHits = (await _chunks.SearchVectorAsync(queryEmbedding, filter, _options.VectorCandidateCount, ct))
-            .Where(hit => hit.Score >= _options.MinScore)
-            .ToList();
+        var candidates = await _chunks.SearchVectorAsync(queryEmbedding, filter, _options.VectorCandidateCount, ct);
+        var vectorHits = candidates.Where(hit => hit.Score >= _options.MinScore).ToList();
 
         var lists = new List<IReadOnlyList<ScoredChunk>> { vectorHits };
 
@@ -31,6 +30,11 @@ public class RetrievalService : IRetrievalService
             var keywordHits = await _chunks.SearchKeywordAsync(query, filter, _options.KeywordCandidateCount, ct);
             if (keywordHits.Count > 0) lists.Add(keywordHits);
         }
+
+        // "summarize my notes" resembles no passage in particular: give it the closest material there is,
+        // but still nothing for a question on an unrelated subject
+        if (vectorHits.Count == 0 && lists.Count == 1)
+            lists[0] = candidates.Where(hit => hit.Score >= _options.MinScore * 2 / 3).ToList();
 
         // 1. fuse by Reciprocal Rank Fusion — cancels out incomparable score scales
         var fused = lists

@@ -5,7 +5,7 @@ public class AiDefaults
     public string ChatBaseUrl { get; set; } = "http://localhost:11434";
     public string ChatModel { get; set; } = "gemma4:31b-cloud";
     public string EmbeddingBaseUrl { get; set; } = "http://localhost:11434";
-    public string EmbeddingModel { get; set; } = "nomic-embed-text";
+    public string EmbeddingModel { get; set; } = "embeddinggemma:300m-qat-q4_0";
 
     // seeded into AiSettings on first read — edit at runtime via /api/ai/settings
     public string Guardrails { get; set; } =

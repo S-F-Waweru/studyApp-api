@@ -1,3 +1,4 @@
+using StudyApp.Application.Common;
 using StudyApp.Application.Repositories;
 using StudyApp.Domain.Enums;
 
@@ -7,16 +8,17 @@ public class ScopeResolver : IScopeResolver
 {
     private const int MaxFolderWalk = 25;
 
+    private readonly IWorkrepository _workspaces;
     private readonly IFolderRepository _folders;
     private readonly IDocumentRepository _documents;
     private readonly INoteRepository _notes;
     private readonly IScribbleRepository _scribbles;
     private readonly INoteScribbleLinkRepository _links;
 
-    public ScopeResolver(IFolderRepository folders, IDocumentRepository documents, INoteRepository notes,
-        IScribbleRepository scribbles, INoteScribbleLinkRepository links)
+    public ScopeResolver(IWorkrepository workspaces, IFolderRepository folders, IDocumentRepository documents,
+        INoteRepository notes, IScribbleRepository scribbles, INoteScribbleLinkRepository links)
     {
-        _folders = folders; _documents = documents;
+        _workspaces = workspaces; _folders = folders; _documents = documents;
         _notes = notes; _scribbles = scribbles; _links = links;
     }
 
@@ -30,6 +32,11 @@ public class ScopeResolver : IScopeResolver
 
         foreach (var target in targets)
         {
+            // the folder CTEs below are raw SQL and ignore the ownership query filter, so every
+            // expansion must start from a target the caller can actually see. A target that has
+            // since disappeared (or was never theirs) contributes nothing.
+            if (!await IsVisibleAsync(target.TargetType, target.TargetId)) continue;
+
             switch (target.TargetType)
             {
                 case ChatScopeType.Workspace:
@@ -113,20 +120,35 @@ public class ScopeResolver : IScopeResolver
     {
         foreach (var target in targets)
         {
-            var exists = target.TargetType switch
-            {
-                ChatScopeType.Document => await _documents.GetByIdAsync(target.TargetId) is not null,
-                ChatScopeType.Note => await _notes.GetByIdAsync(target.TargetId) is not null,
-                ChatScopeType.Scribble => await _scribbles.GetByIdAsync(target.TargetId) is not null,
-                ChatScopeType.Folder => await _folders.GetByIdAsync(target.TargetId) is not null,
-                ChatScopeType.Workspace => true, // workspace existence is checked by the caller (Phase 7 adds a user check)
-                _ => false
-            };
-
-            if (!exists)
+            if (!await IsVisibleAsync(target.TargetType, target.TargetId))
                 throw new InvalidOperationException($"Chat scope target {target.TargetType}/{target.TargetId} no longer exists.");
         }
     }
+
+    public async Task EnsureScopeAccessibleAsync(Guid scopeId, ScopeType scopeType, CancellationToken ct = default)
+    {
+        var visible = scopeType switch
+        {
+            ScopeType.Workspace => await _workspaces.GetByIdAsync(scopeId) is not null,
+            ScopeType.Folder => await _folders.GetByIdAsync(scopeId) is not null,
+            _ => false
+        };
+
+        if (!visible)
+            throw new ResourceNotFoundException($"{scopeType} {scopeId} not found.");
+    }
+
+    // repository lookups go through the ownership query filter, so "visible" means
+    // "exists and belongs to the current user"
+    private async Task<bool> IsVisibleAsync(ChatScopeType targetType, Guid targetId) => targetType switch
+    {
+        ChatScopeType.Workspace => await _workspaces.GetByIdAsync(targetId) is not null,
+        ChatScopeType.Folder => await _folders.GetByIdAsync(targetId) is not null,
+        ChatScopeType.Document => await _documents.GetByIdAsync(targetId) is not null,
+        ChatScopeType.Note => await _notes.GetByIdAsync(targetId) is not null,
+        ChatScopeType.Scribble => await _scribbles.GetByIdAsync(targetId) is not null,
+        _ => false
+    };
 
     private async Task AddOwningScopeAsync((Guid ScopeId, ScopeType ScopeType)? owning,
         HashSet<Guid> workspaceIds, HashSet<Guid> folderIds)

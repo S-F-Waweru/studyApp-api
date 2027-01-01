@@ -4,8 +4,9 @@
 // version is considered stale and will be re-embedded by the reindex job.
 public static class ExtractionPipeline
 {
-    public const int Version = 3; // v3 = structure-aware chunker
+    public const int Version = 6; // v6 = Markdown files keep all their text
 
     // Rough token estimate; good enough for budgeting. Swap for a real tokenizer later.
     public static int EstimateTokens(string text) => Math.Max(1, text.Length / 4);
 }
+    

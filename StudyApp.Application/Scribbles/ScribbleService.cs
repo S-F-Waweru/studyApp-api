@@ -1,5 +1,6 @@
 using StudyApp.Application.Events;
 using StudyApp.Application.Repositories;
+using StudyApp.Application.Scoping;
 using StudyApp.Domain.Entities;
 using StudyApp.Domain.Enums;
 
@@ -10,16 +11,23 @@ public class ScribbleService : IScribbleService
     private readonly IScribbleRepository _repository;
     private readonly INoteScribbleLinkRepository _links;
     private readonly IEventPublisher _events;
+    private readonly IScopeResolver _scopes;
+    private readonly INoteRepository _notes;
 
-    public ScribbleService(IScribbleRepository repository, INoteScribbleLinkRepository links, IEventPublisher events)
+    public ScribbleService(IScribbleRepository repository, INoteScribbleLinkRepository links, IEventPublisher events,
+        IScopeResolver scopes, INoteRepository notes)
     {
         _repository = repository;
         _links = links;
         _events = events;
+        _scopes = scopes;
+        _notes = notes;
     }
 
     public async Task<ScribbleDto> CreateAsync(CreateScribbleRequest request)
     {
+        await _scopes.EnsureScopeAccessibleAsync(request.ScopeId, request.ScopeType);
+
         var scribble = new Scribble
         {
             ScopeId = request.ScopeId,
@@ -68,7 +76,15 @@ public class ScribbleService : IScribbleService
         return true;
     }
 
-    public Task LinkToNoteAsync(Guid scribbleId, Guid noteId) => _links.LinkAsync(noteId, scribbleId);
+    // both ends must belong to the caller: a link is how IncludeLinked pulls content into a chat
+    public async Task<bool> LinkToNoteAsync(Guid scribbleId, Guid noteId)
+    {
+        if (await _repository.GetByIdAsync(scribbleId) is null || await _notes.GetByIdAsync(noteId) is null)
+            return false;
+
+        await _links.LinkAsync(noteId, scribbleId);
+        return true;
+    }
 
     public Task UnlinkFromNoteAsync(Guid scribbleId, Guid noteId) => _links.UnlinkAsync(noteId, scribbleId);
 

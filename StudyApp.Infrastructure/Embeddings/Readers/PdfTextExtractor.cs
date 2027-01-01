@@ -12,6 +12,7 @@ public class PdfTextExtractor
         using var pdf = PdfDocument.Open(bytes);
         var blocks = new List<ExtractedBlock>();
         var headingStack = new List<(double Size, string Text)>();
+        var scanned = new List<int>();
         var order = 0;
 
         // Pass 1: median font size, used to classify headings per page
@@ -25,15 +26,15 @@ public class PdfTextExtractor
         foreach (var page in pdf.GetPages())
         {
             var locator = $"p.{page.Number}";
-            var words = page.GetWords(NearestNeighbourWordExtractor.Instance).ToList();
+            var words = page.GetWords(NearestNeighbourWordExtractor.Instance)
+                .Where(w => !string.IsNullOrWhiteSpace(w.Text)) // some PDFs yield the spaces as words too
+                .ToList();
 
-            if (words.Count == 0)
+            if (words.Count == 0 || (words.Count < 15 && IsMostlyImage(page))) // a scan may carry a typed stamp or page number
             {
-                // scanned page or pure diagram — hand it to the vision stage (Phase 5)
-                foreach (var image in page.GetImages())
-                    if (image.TryGetPng(out var png))
-                        blocks.Add(new ExtractedBlock(BlockKind.Image, null, Current(headingStack), locator, order++,
-                                                      png, "image/png"));
+                // holds the page's place; TextExtractor fills in the text
+                scanned.Add(page.Number);
+                blocks.Add(new ExtractedBlock(BlockKind.Image, null, Current(headingStack), locator, order++));
                 continue;
             }
 
@@ -67,8 +68,11 @@ public class PdfTextExtractor
             }
         }
 
-        return new ExtractionResult(blocks, PageCount: pdf.NumberOfPages);
+        return new ExtractionResult(blocks, PageCount: pdf.NumberOfPages, ScannedPages: scanned);
     }
+
+    private static bool IsMostlyImage(Page page) =>
+        page.GetImages().Sum(i => i.BoundingBox.Width * i.BoundingBox.Height) > page.Width * page.Height * 0.6;
 
     private static string? Current(List<(double Size, string Text)> stack) =>
         stack.Count == 0 ? null : string.Join(" > ", stack.TakeLast(3).Select(h => h.Text));

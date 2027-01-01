@@ -45,7 +45,6 @@ public class ScribblesController : ApiControllerBase
     [HttpDelete("{id:guid}")]
     public async Task<IActionResult> Delete(Guid id)
     {
-        Console.WriteLine($"==> Delete {id}");
         var success = await _service.DeleteAsync(id);
         // return success ? NoContent() : NotFound();
         return success ? Success<object?>(null, 204) : Fail(404, "Scribble not found");
@@ -54,9 +53,8 @@ public class ScribblesController : ApiControllerBase
     [HttpPost("{id:guid}/link/{noteId:guid}")]
     public async Task<IActionResult> Link(Guid id, Guid noteId)
     {
-        await _service.LinkToNoteAsync(id, noteId);
-        // return NoContent();
-        return Success<object?>(null, 204);
+        var linked = await _service.LinkToNoteAsync(id, noteId);
+        return linked ? Success<object?>(null, 204) : Fail(404, "Note or scribble not found");
     }
 
     [HttpDelete("{id:guid}/link/{noteId:guid}")]

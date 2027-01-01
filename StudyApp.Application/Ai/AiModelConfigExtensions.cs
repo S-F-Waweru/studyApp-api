@@ -17,10 +17,18 @@ public static class AiModelConfigExtensions
     public static EmbeddingModelConfig ToEmbeddingConfig(this AiSettings s) =>
         new(s.EmbeddingProvider, s.EmbeddingBaseUrl, s.EmbeddingApiKey, s.EmbeddingModel);
 
-    // Falls back to the chat model when no dedicated vision model is configured.
-    public static VisionModelConfig ToVisionConfig(this AiSettings s) =>
-        s.VisionModel is null
+    // The optional online reader for pages the server reads badly; null = switched off.
+    public static VisionModelConfig? ToPageReaderConfig(this AiSettings s) =>
+        string.IsNullOrEmpty(s.VisionModel) || s.VisionBaseUrl is null
+            ? null
+            : new VisionModelConfig(s.VisionProvider ?? AiProviderType.OpenAiCompatible, s.VisionBaseUrl,
+                s.VisionApiKey ?? AiKeys.ForHost(s.ChatApiKey, s.ChatBaseUrl, s.VisionBaseUrl), s.VisionModel);
+
+    // Describes pictures. Falls back to the chat model only when that is Ollama: pictures must not reach an
+    // online service just because it answers the chats.
+    public static VisionModelConfig? ToVisionConfig(this AiSettings s) =>
+        s.ToPageReaderConfig()
+        ?? (s.ChatProvider == AiProviderType.Ollama
             ? new VisionModelConfig(s.ChatProvider, s.ChatBaseUrl, s.ChatApiKey, s.ChatModel)
-            : new VisionModelConfig(s.VisionProvider ?? s.ChatProvider, s.VisionBaseUrl ?? s.ChatBaseUrl,
-                                    s.VisionApiKey ?? s.ChatApiKey, s.VisionModel);
+            : null);
 }

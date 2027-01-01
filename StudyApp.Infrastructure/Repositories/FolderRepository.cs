@@ -67,7 +67,8 @@ public class FolderRepository : IFolderRepository
         ";
 
         var connections = _context.Database.GetDbConnection();
-        await connections.OpenAsync();
+        // EF may already hold it open when several targets are resolved in one request
+        if (connections.State != System.Data.ConnectionState.Open) await connections.OpenAsync();
 
         await using var command = connections.CreateCommand();
         command.CommandText = sql;
@@ -100,7 +101,7 @@ public class FolderRepository : IFolderRepository
             SELECT ""Id"" FROM descendants;";
 
         var connection = _context.Database.GetDbConnection();
-        await connection.OpenAsync();
+        if (connection.State != System.Data.ConnectionState.Open) await connection.OpenAsync();
 
         await using var command = connection.CreateCommand();
         command.CommandText = sql;

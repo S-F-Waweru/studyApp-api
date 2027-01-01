@@ -1,0 +1,64 @@
+---
+title: "StudyApp — the AI integration journey"
+description: "Learn AI integration by reading a real project: theory first, then the exact C# and Angular code that implements it, step by step."
+template: splash
+hero:
+  tagline: "From \"what is an embedding?\" to a production-shaped RAG chat with citations — explained through every function of a real .NET 10 + Postgres/pgvector + Angular project."
+  actions:
+    - text: Start the journey
+      link: start/how-to-read/
+      icon: right-arrow
+    - text: Jump to the AI theory
+      link: ai-fundamentals/llms-and-tokens/
+      icon: open-book
+      variant: minimal
+---
+
+import { Card, CardGrid, LinkCard } from '@astrojs/starlight/components';
+
+## What you will be able to do at the end
+
+<CardGrid>
+	<Card title="Explain the theory" icon="open-book">
+		Tokens, context windows, embeddings, cosine similarity, chunking, RAG, hybrid search,
+		reciprocal rank fusion, prompt guardrails and vision captioning — in plain words.
+	</Card>
+	<Card title="Read every line of StudyApp" icon="seti:c-sharp">
+		Each important class is walked through function by function, often line by line, with the
+		reason behind every decision.
+	</Card>
+	<Card title="Integrate AI into any app" icon="puzzle">
+		The provider abstraction, background indexing, scoped retrieval and prompt assembly are
+		patterns you can lift into other projects.
+	</Card>
+	<Card title="Build it yourself" icon="rocket">
+		Every AI chapter ends with a **standalone lab**: a small project you build from scratch,
+		outside StudyApp, so the idea sticks.
+	</Card>
+</CardGrid>
+
+## The journey
+
+```mermaid
+flowchart LR
+    A["1 · AI fundamentals<br/>(theory)"] --> B["2 · Stack &<br/>architecture"]
+    B --> C["3 · AI providers<br/>Ollama / OpenAI"]
+    C --> D["4 · Indexing<br/>extract → chunk → embed"]
+    D --> E["5 · Retrieval<br/>scope → hybrid search"]
+    E --> F["6 · RAG chat<br/>prompt → answer → [S1]"]
+    F --> G["7–9 · Data, auth,<br/>API surface"]
+    G --> H["10 · Angular<br/>integration"]
+    H --> I["11 · Run, test,<br/>operate"]
+```
+
+Chapters 1–6 are the **AI part**: the theory, then how StudyApp talks to models, prepares
+content, finds the right passages and builds a cited answer. Chapters 7–11 are the
+**integration part**: how that AI core is made safe for many users, exposed over HTTP,
+consumed by an Angular client, and run.
+
+<CardGrid>
+	<LinkCard title="How to read these docs" href="start/how-to-read/" />
+	<LinkCard title="The project at a glance" href="start/project-at-a-glance/" />
+	<LinkCard title="Glossary" href="start/glossary/" />
+	<LinkCard title="Known gaps & review findings" href="operations/known-gaps/" />
+</CardGrid>

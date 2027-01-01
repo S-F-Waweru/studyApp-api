@@ -16,9 +16,6 @@ public class NotesController : ApiControllerBase
     public async Task<IActionResult> Create(CreateNoteRequest request)
     {
         var result = await _service.CreateAsync(request);
-        Console.WriteLine($"----------------------------------------->Controller<----------------------------------------");
-        Console.WriteLine(result);
-        Console.WriteLine($"-----------------------------------------><----------------------------------------");
 
         // return CreatedAtRoute("GetNoteById", new { id = result.Id }, result);
 
@@ -31,9 +28,6 @@ public class NotesController : ApiControllerBase
     {
         var result = await _service.GetByIdAsync(id);
 
-        Console.WriteLine($"----------------------------------------->Controller : GetNoteById<----------------------------------------");
-        Console.WriteLine(result);
-        Console.WriteLine($"-----------------------------------------><----------------------------------------");
 
         return result is null ? Fail(404, "Note not found") : Success(result);
     }

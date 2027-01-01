@@ -1,0 +1,55 @@
+---
+title: "C# & .NET Foundations"
+description: "A beginner path from your first C# program to ASP.NET Core and EF Core — the prerequisites for the StudyApp AI integration docs."
+template: splash
+hero:
+  tagline: "Never written C#? Start here. Short lessons, runnable examples and exercises with solutions take you from \"Hello, world\" to the exact language features, ASP.NET Core and EF Core concepts the StudyApp AI docs assume."
+  actions:
+    - text: Start learning
+      link: start/welcome/
+      icon: right-arrow
+    - text: Set up your machine
+      link: start/setup/
+      icon: setting
+      variant: minimal
+---
+
+import { Card, CardGrid, LinkCard } from '@astrojs/starlight/components';
+
+## The path
+
+```mermaid
+flowchart LR
+    A["Start<br/>setup, first program"] --> B["1 · Basics<br/>types, control flow, methods"]
+    B --> C["2 · Objects<br/>classes, interfaces, inheritance"]
+    C --> D["3 · Modern C#<br/>records, nullable, patterns, generics"]
+    D --> E["4 · Collections<br/>lambdas, LINQ"]
+    E --> F["5 · Errors<br/>exceptions, using"]
+    F --> G["6 · Async<br/>Task, await, cancellation"]
+    G --> H["7 · .NET toolbox<br/>NuGet, DI, config, JSON, HTTP"]
+    H --> I["8 · ASP.NET Core<br/>web APIs, middleware"]
+    I --> J["9 · EF Core<br/>databases, migrations"]
+    J --> K["10 · Ready for<br/>StudyApp docs"]
+```
+
+<CardGrid>
+	<Card title="Learn by running code" icon="seti:c-sharp">
+		Every lesson has small programs you type and run with `dotnet run`.
+	</Card>
+	<Card title="Practise" icon="pencil">
+		Each lesson ends with exercises. Solutions are hidden until you click.
+	</Card>
+	<Card title="See it in a real project" icon="puzzle">
+		"Where StudyApp uses this" boxes link to the exact page of the StudyApp AI docs that uses
+		the feature.
+	</Card>
+	<Card title="Finish ready" icon="rocket">
+		Chapter 10 checks your readiness and maps each concept to the StudyApp chapter that
+		needs it.
+	</Card>
+</CardGrid>
+
+<CardGrid>
+	<LinkCard title="Welcome & how to use this guide" href="start/welcome/" />
+	<LinkCard title="Readiness checklist" href="next/readiness-checklist/" />
+</CardGrid>

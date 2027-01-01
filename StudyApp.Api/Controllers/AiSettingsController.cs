@@ -1,9 +1,13 @@
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using StudyApp.Application.Ai;
+using StudyApp.Application.Auth;
 
 namespace StudyApp.Api.Controllers;
 
+// instance-wide provider settings, including API keys: admin only
 [ApiController]
+[Authorize(Roles = Roles.Admin)]
 [Route("api/ai")]
 public class AiSettingsController : ApiControllerBase
 {

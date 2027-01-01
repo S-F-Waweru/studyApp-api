@@ -28,8 +28,11 @@ public class IndexReindexService : IIndexReindexService
 
 
 
-    public async Task<int> ReindexSourceAsync(string sourceType, Guid sourceId, CancellationToken ct = default) =>
-        await PublishAsync(sourceType, sourceId, ct) ? 1 : 0;
+    public async Task<int> ReindexSourceAsync(string sourceType, Guid sourceId, CancellationToken ct = default)
+    {
+        await _status.ForgetContentHashAsync(sourceType, sourceId, ct);
+        return await PublishAsync(sourceType, sourceId, ct) ? 1 : 0;
+    }
 
     public async Task<int> ReindexStaleAsync(int take = 200, CancellationToken ct = default)
     {

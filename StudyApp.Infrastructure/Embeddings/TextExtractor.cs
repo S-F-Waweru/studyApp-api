@@ -1,6 +1,7 @@
 using Microsoft.EntityFrameworkCore;
 using StudyApp.Application.Embeddings;
 using StudyApp.Application.Storage;
+using StudyApp.Infrastructure.Embeddings.Ocr;
 using StudyApp.Infrastructure.Embeddings.Readers;
 using StudyApp.Infrastructure.Persistence;
 
@@ -16,14 +17,16 @@ public class TextExtractor : ITextExtractor
     private readonly MarkdownTextExtractor _markdown;
     private readonly ScribbleCanvasExtractor _canvas;
     private readonly IImageCaptioner _captioner;
+    private readonly IScannedPageReader _scans;
+    private readonly IOcrEngine _ocr;
 
     public TextExtractor(AppDbContext context, IFileStorage storage, PdfTextExtractor pdf,
         OpenXmlTextExtractor openXml, SpreadsheetTextExtractor spreadsheet, MarkdownTextExtractor markdown,
-        ScribbleCanvasExtractor canvas, IImageCaptioner captioner)
+        ScribbleCanvasExtractor canvas, IImageCaptioner captioner, IScannedPageReader scans, IOcrEngine ocr)
     {
         _context = context; _storage = storage;
         _pdf = pdf; _openXml = openXml; _spreadsheet = spreadsheet; _markdown = markdown;
-        _canvas = canvas; _captioner = captioner;
+        _canvas = canvas; _captioner = captioner; _scans = scans; _ocr = ocr;
     }
 
     public async Task<string> FingerprintAsync(string sourceType, Guid sourceId, CancellationToken ct = default)
@@ -110,10 +113,53 @@ public class TextExtractor : ITextExtractor
         if (result.FailureReason is null)
             result = result with { SuggestedTitle = doc.Filename };
 
+        if (result.ScannedPages is { Count: > 0 } pages)
+            result = await ReadScannedPagesAsync(result, bytes, pages, ct);
+
         if (result.Blocks.Any(b => b.Kind == BlockKind.Image))
             result = await CaptionImagesAsync(result, ct);
 
         return result;
+    }
+
+    private async Task<ExtractionResult> ReadScannedPagesAsync(ExtractionResult result, byte[] pdf, IReadOnlyList<int> pages, CancellationToken ct)
+    {
+        IReadOnlyDictionary<int, IReadOnlyList<string>> read;
+        try
+        {
+            read = await _scans.ReadAsync(pdf, pages, ct);
+        }
+        catch (OcrUnavailableException) when (pages.Count < result.PageCount)
+        {
+            return result; // the typed pages are still worth having
+        }
+        catch (OcrUnavailableException)
+        {
+            return ExtractionResult.Failed("This PDF is a scan, and the server has no text recognition (Tesseract) installed.");
+        }
+
+        var text = read.ToDictionary(p => $"p.{p.Key}", p => p.Value);
+        return result with
+        {
+            Blocks = result.Blocks.SelectMany(block =>
+                block.Kind == BlockKind.Image && block.Locator is not null && text.TryGetValue(block.Locator, out var paragraphs)
+                    ? paragraphs.Select(p => block with { Kind = BlockKind.Text, Text = p }) // same Order: the chunker's sort is stable
+                    : [block]).ToList()
+        };
+    }
+
+    // The fallback for pictures when no vision model can describe them
+    private async Task<string?> ReadImageTextAsync(byte[] image, CancellationToken ct)
+    {
+        try
+        {
+            var text = await _ocr.ReadAsync(image, ct);
+            return text.Paragraphs.Count == 0 ? null : string.Join("\n\n", text.Paragraphs);
+        }
+        catch (Exception ex) when (ex is OcrUnavailableException or InvalidOperationException)
+        {
+            return null; // best-effort, like captions
+        }
     }
 
     private async Task<ExtractionResult> ExtractScribbleAsync(Guid sourceId, CancellationToken ct)
@@ -156,7 +202,8 @@ public class TextExtractor : ITextExtractor
             // skip icons/logos: real diagrams are large
             if (block.ImageBytes.Length < 12_000) { blocks.Add(block); continue; }
 
-            var caption = await _captioner.CaptionAsync(block.ImageBytes, block.ImageContentType ?? "image/png", ct);
+            var caption = await _captioner.CaptionAsync(block.ImageBytes, block.ImageContentType ?? "image/png", ct)
+                ?? await ReadImageTextAsync(block.ImageBytes, ct);
             if (caption is null) { blocks.Add(block); continue; } // best-effort: keep the raw image block
 
             // The caption keeps the bytes so the worker persists exactly one image per figure

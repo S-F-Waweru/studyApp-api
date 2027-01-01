@@ -1,0 +1,20 @@
+{
+  "name": "studyapp-docs",
+  "type": "module",
+  "version": "0.0.1",
+  "scripts": {
+    "dev": "node scripts/quote-frontmatter.mjs && astro dev",
+    "build": "node scripts/quote-frontmatter.mjs && astro build",
+    "check": "node scripts/check-links.mjs",
+    "preview": "astro preview",
+    "publish": "bash scripts/publish-docs.sh",
+    "astro": "astro"
+  },
+  "dependencies": {
+    "@astrojs/starlight": "^0.43.1",
+    "astro": "^7.3.6",
+    "astro-mermaid": "^2.2.0",
+    "mermaid": "^12.3.0",
+    "sharp": "^0.35.3"
+  }
+}

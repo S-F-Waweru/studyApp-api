@@ -1,4 +1,4 @@
-﻿using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore;
 using StudyApp.Application.Repositories;
 using StudyApp.Domain.Entities;
 using StudyApp.Infrastructure.Persistence;
@@ -28,17 +28,30 @@ public class RefreshTokenRepository :IRefreshTokenRepository
         _context.RefreshTokens.FirstOrDefaultAsync(t => t.TokenHash == tokenHash, ct);
     
 
-    public Task RotateAsync(RefreshToken current, RefreshToken replacement, CancellationToken ct = default)
+    public async Task<bool> RotateAsync(RefreshToken current, RefreshToken replacement, CancellationToken ct = default)
     {
-        current.RevokedAtUtc = DateTime.UtcNow;
-        current.ReplacedByTokenId = replacement.Id;
-        current.RevocationReason = "Rotated";
-        
-        _context.RefreshTokens.Add(replacement);
+        var now = DateTime.UtcNow;
 
-        // one SaveChanges = one transaction: the revoke and the insert either
-        // both land or neither does, so a crash can never consume a token
-        return _context.SaveChangesAsync(ct);
+        // the revoke and the insert either both land or neither does, so a crash can never
+        // consume a token without issuing its replacement
+        await using var transaction = await _context.Database.BeginTransactionAsync(ct);
+
+        // conditional UPDATE instead of mutating the tracked entity: if two refreshes race,
+        // Postgres makes the second wait on the row lock, re-checks RevokedAtUtc IS NULL and
+        // updates nothing — so exactly one caller gets a replacement token
+        var claimed = await _context.RefreshTokens
+            .Where(t => t.Id == current.Id && t.RevokedAtUtc == null)
+            .ExecuteUpdateAsync(s => s
+                .SetProperty(t => t.RevokedAtUtc, now)
+                .SetProperty(t => t.ReplacedByTokenId, replacement.Id)
+                .SetProperty(t => t.RevocationReason, "rotated"), ct);
+
+        if (claimed == 0) return false; // disposing the transaction rolls it back
+
+        _context.RefreshTokens.Add(replacement);
+        await _context.SaveChangesAsync(ct);
+        await transaction.CommitAsync(ct);
+        return true;
     }
 
     public async Task RevokeFamilyAsync(Guid familyId, string reason, CancellationToken ct = default)

@@ -1,5 +1,3 @@
-using System.Net.Http.Headers;
-using System.Net.Http.Json;
 using System.Text.Json.Serialization;
 using StudyApp.Application.Ai;
 using StudyApp.Domain.Enums;
@@ -34,18 +32,9 @@ public class OpenAiCompatibleVisionProvider : IVisionProvider
         };
 
         var client = _httpClientFactory.CreateClient("ai-chat");
-        using var request = new HttpRequestMessage(HttpMethod.Post, $"{config.BaseUrl}/v1/chat/completions")
-        {
-            Content = JsonContent.Create(new { model = config.Model, messages, stream = false })
-        };
-        if (!string.IsNullOrEmpty(config.ApiKey))
-            request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", config.ApiKey);
-
-        using var response = await client.SendAsync(request, ct);
-        response.EnsureSuccessStatusCode();
-
-        var result = await response.Content.ReadFromJsonAsync<OpenAiVisionResponse>(cancellationToken: ct);
-        return result?.Choices.FirstOrDefault()?.Message.Content ?? string.Empty;
+        var result = await AiHttp.SendAsync<OpenAiVisionResponse>(client, HttpMethod.Post, AiHttp.OpenAiUrl(config.BaseUrl, "chat/completions"),
+            config.ApiKey, config.Model, new { model = config.Model, messages, stream = false }, ct);
+        return result.Choices.FirstOrDefault()?.Message.Content ?? string.Empty;
     }
 
     private record OpenAiVisionResponse([property: JsonPropertyName("choices")] List<OpenAiVisionChoice> Choices);
