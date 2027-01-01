@@ -27,7 +27,7 @@ registration, `/health`, and portable storage paths. The IDs are kept so older r
 
 | # | Issue | Where | Effect | Fix |
 |---|---|---|---|---|
-| A1 | **Markdown reader keeps only the first inline of each paragraph/heading** | `MarkdownTextExtractor` | Text after the first bold/link/code/line break is never indexed; lists and quotes skipped | Concatenate all inlines (or `Markdown.ToPlainText`), visit nested blocks. [Readers](../../indexing/readers/) |
+| ~~A1~~ | **Fixed.** Uploaded Markdown files keep all their text, lists, quotes and tables | `MarkdownTextExtractor` | — | — |
 | A3 | Heading breadcrumb isn't embedded (`spec.Text` embedded, `spec.EmbedText` stored) | `EventProcessingWorker` | Weaker vectors for context-dependent paragraphs | Embed `EmbedText`. Bump the pipeline version. [Worker](../../indexing/worker/#part-5-chunk-dedupe-embed-persist-images) |
 | A4 | Scribble images added twice → captioned twice | `TextExtractor.ExtractScribbleAsync` | Double vision cost, duplicate caption chunks | Remove the extra `Concat`. [Extraction](../../indexing/extraction/#scribbles) |
 | A5 | Chunk overlap almost never carried (`LastIndexOf('.')` finds the end, not the start, of the last sentence) | `DocumentChunker.SplitBySentences` | Boundary sentences harder to find | Search the previous `". "`. [Chunker](../../indexing/chunker/) |

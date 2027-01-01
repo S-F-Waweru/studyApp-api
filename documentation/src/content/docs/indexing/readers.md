@@ -217,42 +217,31 @@ budget. Splitting tables into row groups (repeating the header row in each) is t
 
 ## `MarkdownTextExtractor` (Markdig)
 
+This reads **uploaded `.md` files**. Notes typed in the app do not come here: `TextExtractor` passes their
+text to the chunker whole.
+
 ```csharp
-var document = Markdown.Parse(markdown);
-foreach (var block in document)
+switch (block)
 {
-    if (block is HeadingBlock heading)
-    {
-        var text = heading.Inline?.FirstChild?.ToString() ?? string.Empty;
-        // heading stack by heading.Level ...
-    }
-    else if (block is FencedCodeBlock code)
-        blocks.Add(new ExtractedBlock(BlockKind.Code, code.Lines.ToString(), Current(headingStack), null, order++));
-    else if (block is ParagraphBlock paragraph)
-    {
-        var text = paragraph.Inline?.FirstChild?.ToString();
-        // ... Text block
-    }
+    case CodeBlock: Add(BlockKind.Code, PlainText(block)); break;
+    case Table: Add(BlockKind.Table, PlainText(block)); break;
+
+    // one block per top-level item, so the chunker can divide a long list between items
+    case ListBlock list:
+        foreach (var item in list) Add(BlockKind.Text, PlainText(item));
+        break;
+
+    case ContainerBlock nested: Visit(nested, blocks, headings); break; // quotes
+    default: Add(BlockKind.Text, PlainText(block)); break;
 }
 ```
 
-Markdig parses Markdown into an AST. Headings drive the stack, fenced code becomes atomic `Code`
-blocks, and paragraphs become `Text`.
+Markdig parses Markdown into a tree. `Visit` walks it, and headings drive the stack. Code and tables stay
+in one piece; everything else becomes `Text`.
 
-:::caution[Bug: only the first inline is read]
-`paragraph.Inline?.FirstChild?.ToString()` returns only the **first inline element** of a
-paragraph. For `"Pods are **ephemeral** and restart often."` the inlines are
-`Literal("Pods are ")`, `Emphasis(...)`, `Literal(" and restart often.")`, so only
-`"Pods are "` is indexed. A paragraph that wraps over several source lines is split by
-`LineBreakInline`s too, so **only its first line** survives. The same applies to headings with
-formatting or links. Anything after the first bold word, link, inline code or line break is
-silently dropped. The usual fix is to concatenate
-all inline descendants (or render the paragraph to plain text with
-`Markdown.ToPlainText`).
-
-Also: only **top-level** blocks are visited. Lists (`ListBlock`), block quotes (`QuoteBlock`),
-tables and indented code are skipped entirely, and they're common in study notes.
-:::
+A paragraph is a list of **inlines**: `"Pods are **ephemeral** and restart."` is a literal, an emphasis and
+another literal. `PlainText` joins all of them, including the text inside links and bold words, so nothing
+after the first one is lost.
 
 ## `ScribbleCanvasExtractor`: Excalidraw scenes
 

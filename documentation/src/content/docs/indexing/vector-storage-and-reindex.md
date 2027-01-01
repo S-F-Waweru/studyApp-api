@@ -144,7 +144,7 @@ indexed (no chunks) isn't returned. Use the per-source endpoint for those.
 // version is considered stale and will be re-embedded by the reindex job.
 public static class ExtractionPipeline
 {
-    public const int Version = 5; // v5 = scanned PDF pages are read with OCR
+    public const int Version = 6; // v6 = Markdown files keep all their text
 }
 ```
 
