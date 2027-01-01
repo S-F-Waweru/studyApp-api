@@ -7,11 +7,14 @@
     "build": "node scripts/quote-frontmatter.mjs && astro build",
     "check": "node scripts/check-links.mjs",
     "preview": "astro preview",
+    "zip": "node scripts/zip.mjs",
     "publish": "bash scripts/publish-docs.sh",
     "astro": "astro"
   },
   "dependencies": {
     "@astrojs/starlight": "^0.43.1",
+    "@fontsource-variable/figtree": "^6.0.1",
+    "@fontsource-variable/jetbrains-mono": "^6.0.3",
     "astro": "^7.3.6",
     "astro-mermaid": "^2.2.0",
     "mermaid": "^12.3.0",

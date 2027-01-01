@@ -1,0 +1,12 @@
+---
+// "4. Indexing pipeline · page 3 of 11", the title and a lead paragraph
+const { entry, sidebar, id } = Astro.locals.starlightRoute;
+const group = sidebar.find((item) => item.type === 'group' && item.entries.some((e) => e.type === 'link' && e.isCurrent));
+const pages = group?.type === 'group' ? group.entries : [];
+const position = pages.findIndex((e) => e.type === 'link' && e.isCurrent) + 1;
+const eyebrow = group ? `${group.label} · page ${position} of ${pages.length}` : id === '404' ? '' : 'A guided tour of real code';
+---
+
+{eyebrow && <p class="eyebrow">{eyebrow}</p>}
+<h1 id="_top">{entry.data.title}</h1>
+{entry.data.description && <p class="lead">{entry.data.description}</p>}

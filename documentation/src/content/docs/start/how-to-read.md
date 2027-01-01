@@ -43,8 +43,7 @@ Read chapters in order the first time. Each one builds on the previous.
 **File references** are written as `Project/Folder/File.cs`, relative to the
 `studyApp-api` repository root (or `ng-study-app/src/app/...` for Angular).
 
-**Code is quoted from the repository** as of the `feat/auth-hardening` branch
-(commit `0047d41`). If the code changes later, the file path still tells you where to look.
+**Code is quoted from the repository** as it was in January 2027. If the code changes later, the file path still tells you where to look.
 
 **Walkthroughs** use one of two forms:
 

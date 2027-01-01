@@ -13,7 +13,8 @@ Interactive docs: `http://localhost:5031/scalar` (Development).
 
 | Method | Route | Auth | Body | Success | Errors |
 |---|---|---|---|---|---|
-| POST | `/register` | anonymous · `account` limit | `{ email, password, displayName? }` | **201** `AuthTokenDto` (or **202** `{ message }` when confirmation required) | 400 weak password / duplicate, 429 |
+| GET | `/registration` | anonymous | – | **200** `{ mode }`: `Open`, `InviteOnly`, `Setup` or `Closed` | |
+| POST | `/register` | anonymous · `account` limit | `{ email, password, displayName?, inviteToken? }` | **201** `AuthTokenDto` (or **202** `{ message }` when confirmation required) | 400 no valid invitation / weak password / duplicate, 429 |
 | POST | `/login` | anonymous · `login` limit | `{ email, password }` | 200 `AuthTokenDto` | 401 invalid, 403 unconfirmed, 429 |
 | POST | `/refresh` | anonymous | `{ refreshToken }` | 200 `AuthTokenDto` (new pair) | 401 |
 | POST | `/logout` | anonymous | `{ refreshToken }` | 204 | — |
@@ -125,6 +126,14 @@ Interactive docs: `http://localhost:5031/scalar` (Development).
 | GET | `/settings` | — | 200 `AiSettingsDto` (keys masked) | 403 |
 | PUT | `/settings` | `UpdateAiSettingsRequest` (`apiKey`: `null` keep / `""` clear) | 200 `AiSettingsDto` | 400, 403 |
 | POST | `/test` | `TestAiRequest` (all-null = test saved) | 200 `AiTestReport` | 403 |
+
+## Invitations: `/api/invites` (Admin)
+
+| Method | Route | Auth | Request | Success | Errors |
+|---|---|---|---|---|---|
+| GET | `/` | Admin | – | **200** `InviteDto[]` | |
+| POST | `/` | Admin | `{ email }` | **201** `{ invite, link }`. The link is shown only here | 400 already has an account |
+| DELETE | `/{id}` | Admin | – | **204** | 404 |
 
 ## Development only
 

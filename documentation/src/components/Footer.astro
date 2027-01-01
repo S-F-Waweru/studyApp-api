@@ -1,0 +1,52 @@
+---
+import Default from '@astrojs/starlight/components/Footer.astro';
+---
+
+<button class="done-btn" type="button" data-mark hidden>Mark this page as done</button>
+<Default><slot /></Default>
+
+<script>
+	// Progress lives in this browser only. Pages are remembered as "indexing/worker", so it
+	// survives uploading a new version of the docs under another address.
+	const KEY = 'studyapp-docs:done';
+	const pageOf = (path: string) => /\/([a-z-]+\/[a-z0-9-]+)\/(?:index\.html)?$/.exec(path)?.[1];
+	const read = (): string[] => {
+		try { return JSON.parse(localStorage.getItem(KEY) ?? '[]'); } catch { return []; }
+	};
+	const write = (done: string[]) => {
+		try { localStorage.setItem(KEY, JSON.stringify(done)); } catch { /* private window: not remembered */ }
+	};
+
+	const links = [...document.querySelectorAll<HTMLAnchorElement>('nav.sidebar ul ul a')];
+	const pages = new Set(links.map((a) => pageOf(new URL(a.href).pathname)).filter((p) => p !== undefined));
+	const current = [...pages].find((p) => p === pageOf(location.pathname));
+	const button = document.querySelector<HTMLButtonElement>('[data-mark]');
+	const progress = document.querySelector<HTMLElement>('[data-progress]');
+
+	function show() {
+		const done = read().filter((p) => pages.has(p));
+		for (const a of links) a.toggleAttribute('data-done', done.includes(pageOf(new URL(a.href).pathname) ?? ''));
+
+		for (const a of document.querySelectorAll<HTMLAnchorElement>('.chapters a')) {
+			const chapter = pageOf(new URL(a.href).pathname)?.split('/')[0] + '/';
+			a.toggleAttribute('data-done', [...pages].filter((p) => p.startsWith(chapter)).every((p) => done.includes(p)));
+		}
+		if (progress) {
+			progress.querySelector('b')!.textContent = `${done.length} of ${pages.size} pages done`;
+			progress.style.setProperty('--p', `${(done.length / pages.size) * 100}%`);
+		}
+		if (button && current) {
+			const isDone = done.includes(current);
+			button.hidden = false;
+			button.setAttribute('aria-pressed', String(isDone));
+			button.textContent = isDone ? '✓ Done. Press to undo' : 'Mark this page as done';
+		}
+	}
+
+	button?.addEventListener('click', () => {
+		const done = read();
+		write(done.includes(current!) ? done.filter((p) => p !== current) : [...done, current!]);
+		show();
+	});
+	show();
+</script>

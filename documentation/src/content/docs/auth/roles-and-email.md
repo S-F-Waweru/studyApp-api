@@ -21,6 +21,7 @@ Admin-only endpoints:
 | Endpoint | Why |
 |---|---|
 | `GET/PUT /api/ai/settings`, `POST /api/ai/test` | Instance-wide provider config **including API keys** |
+| `GET/POST/DELETE /api/invites` | Decides who may create an account |
 | `POST /api/indexing/reindex` | Touches every user's sources (ownership filter suspended) |
 
 ### Config is the source of truth
@@ -31,6 +32,8 @@ public class AuthOptions
 {
     public List<string> AdminEmails { get; set; } = new();
     public bool RequireConfirmedEmail { get; set; }
+    public bool AllowRegistration { get; set; } = true;
+    public bool InviteOnly { get; set; } = true;
     public string FrontendBaseUrl { get; set; } = "http://localhost:4200";
 }
 ```
@@ -41,7 +44,7 @@ public class AuthOptions
 // configured address before its real owner does.
 private async Task SyncAdminRoleAsync(AppUser user)
 {
-    var listed = _options.AdminEmails.Any(e => string.Equals(e.Trim(), user.Email, StringComparison.OrdinalIgnoreCase));
+    var listed = _options.IsAdminEmail(user.Email);
     var shouldBeAdmin = listed && user.EmailConfirmed;
     var isAdmin = await _users.IsInRoleAsync(user, Roles.Admin);
 
@@ -67,6 +70,27 @@ private async Task SyncAdminRoleAsync(AppUser user)
   never control the mailbox, so they never become admin.
 - The role is **created lazily** the first time it's needed. There's no seeding step.
 - Setting it: `Auth__AdminEmails__0=you@example.com` (docker-compose reads `ADMIN_EMAIL` from `.env`).
+
+## Invitations
+
+An account needs an invitation. An admin opens **Invite people**, enters an email address and gets a link:
+`/register?email=…&invite=…`. `InviteService` also emails it when SMTP is set up.
+
+```csharp
+// StudyApp.Infrastructure/Identity/AuthService.cs
+private async Task<bool> MayRegisterAsync(string email, string? inviteToken, CancellationToken ct) =>
+    await _invites.IsValidAsync(inviteToken, email, ct)
+    || (_options.IsAdminEmail(email) && await _users.FindByEmailAsync(email) is null);
+```
+
+- **The link is for one address.** A forwarded link is useless to anyone else.
+- **It works once, for 7 days.** Inviting the same address again makes the older link stop working.
+- **Only a SHA-256 hash is stored**, like refresh tokens, so a copy of the database can't be used to sign up.
+- **The first admin needs no invitation**, otherwise nobody could send one. The exemption ends as soon as
+  that address has an account.
+
+`GET /api/auth/registration` tells the sign-up page what to show: `Open`, `InviteOnly`, `Setup` (the admin
+has no account yet) or `Closed`.
 
 ## Email senders
 

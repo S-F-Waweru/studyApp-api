@@ -1,6 +1,6 @@
 ---
 title: "Migrations: the schema's history"
-description: "The 14 EF Core migrations in order, what each added, how the ownership backfill works, and the rules for adding new ones safely."
+description: "The 15 EF Core migrations in order, what each added, how the ownership backfill works, and the rules for adding new ones safely."
 sidebar:
   order: 4
 ---
@@ -27,6 +27,7 @@ picture of the current model, which it diffs against when you add the next migra
 | 12 | `Phase7Identity` | ASP.NET Identity tables (`AspNetUsers`, `AspNetRoles`, …) |
 | 13 | `Phase7RefreshTokens` | `RefreshTokens` + unique `TokenHash`, `(UserId, FamilyId)` |
 | 14 | `Phase7OwnershipExpand` | `OwnerUserId` on notes, scribbles, documents; owner-first indexes; FKs to `AspNetUsers`; **backfill** |
+| 15 | `AddInvites` | `Invites` + unique `TokenHash`, index on `Email` |
 
 The "Phase" names follow the build order: retrieval metadata (0) → multi-target chat (3) →
 citations and vision (4) → identity and ownership (7).

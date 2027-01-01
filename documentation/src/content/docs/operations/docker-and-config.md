@@ -61,6 +61,8 @@ Environment variable form: replace `:` with `__` (`Jwt:SigningKey` → `Jwt__Sig
 | `Jwt:SigningKey` | — (random in Development) | **Required in Production**, ≥ 32 bytes |
 | `Jwt:AccessTokenMinutes` | `15` | Access token lifetime |
 | `Auth:AdminEmails` | `[]` | Admin role (confirmed emails only) |
+| `Auth:InviteOnly` | `true` | New accounts need an invitation from an admin |
+| `Auth:AllowRegistration` | `true` | `false` closes sign-up, invitations included |
 | `Auth:RequireConfirmedEmail` | `false` | Block login until confirmed. Register answers 202 |
 | `Auth:FrontendBaseUrl` | `http://localhost:4200` | Base of email links |
 | `Email:Host` / `Port` / `UseSsl` / `Username` / `Password` / `From` | empty / 587 / true / – / – / `no-reply@studyapp.local` | SMTP. Empty host → logging sender |
