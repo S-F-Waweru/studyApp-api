@@ -5,6 +5,7 @@
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
     <AllowMissingPrunePackageData>true</AllowMissingPrunePackageData>
+    <UserSecretsId>58549ac5-1ade-43c1-bbd8-6fe6458aeea8</UserSecretsId>
   </PropertyGroup>
 
   <PropertyGroup>

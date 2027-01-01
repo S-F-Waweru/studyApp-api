@@ -1,6 +1,6 @@
 namespace StudyApp.Application.Auth;
 
-public record RegisterRequest(string Email, string Password, string? DisplayName);
+public record RegisterRequest(string Email, string Password, string? DisplayName, string? InviteToken = null);
 public record LoginRequest(string Email, string Password);
 public record ChangePasswordRequest(string CurrentPassword, string NewPassword);
 public record RefreshRequest(string RefreshToken);
@@ -22,6 +22,16 @@ public record AuthTokenDto(
 
 // Tokens is null when Auth:RequireConfirmedEmail is on: the user must confirm before logging in
 public record RegisterResult(AuthTokenDto? Tokens);
+
+public enum RegistrationMode
+{
+    Open,
+    InviteOnly,
+    Setup, // invite-only, and an address in Auth:AdminEmails has no account yet
+    Closed
+}
+
+public record RegistrationDto(RegistrationMode Mode);
 
 public enum LoginFailure
 {

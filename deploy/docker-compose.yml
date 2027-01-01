@@ -47,6 +47,7 @@ services:
       Auth__FrontendBaseUrl: ${PUBLIC_URL:?Set PUBLIC_URL in deploy/.env}
       Auth__AdminEmails__0: ${ADMIN_EMAIL:?Set ADMIN_EMAIL in deploy/.env}
       Auth__AllowRegistration: ${ALLOW_REGISTRATION:-true}
+      Auth__InviteOnly: ${INVITE_ONLY:-true}
       Auth__RequireConfirmedEmail: ${REQUIRE_CONFIRMED_EMAIL:-true}
       Email__Host: ${SMTP_HOST:?Set SMTP_HOST in deploy/.env}
       Email__Port: ${SMTP_PORT:-587}

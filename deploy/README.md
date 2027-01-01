@@ -31,7 +31,8 @@ Open the site, register with `ADMIN_EMAIL`, confirm the email, and sign in. AI s
 the sidebar for the admin account; choose where the chat model runs, paste
 the API key, press **Test**, then **Save**.
 
-When your testers have accounts, set `ALLOW_REGISTRATION=false` and run `studyapp up -d`.
+Everyone else needs an invitation: open **Invite people**, enter their email address and send them the link.
+It works once, for that address, for 7 days. `ALLOW_REGISTRATION=false` closes sign-up completely.
 
 ## Updating
 

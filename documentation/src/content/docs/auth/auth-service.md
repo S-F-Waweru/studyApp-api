@@ -18,7 +18,7 @@ private static readonly TimeSpan RefreshTokenLifetime = TimeSpan.FromDays(7);
 private static readonly TimeSpan RefreshTokenRetention = TimeSpan.FromDays(30);
 
 public AuthService(UserManager<AppUser> users, RoleManager<IdentityRole<Guid>> roles, ITokenService tokens,
-    IRefreshTokenRepository refreshTokens, IEmailSender email, AuthOptions options)
+    IRefreshTokenRepository refreshTokens, IInviteService invites, IEmailSender email, AuthOptions options)
 ```
 
 ## `RegisterAsync`
@@ -26,12 +26,21 @@ public AuthService(UserManager<AppUser> users, RoleManager<IdentityRole<Guid>> r
 ```csharp
 public async Task<RegisterResult> RegisterAsync(RegisterRequest request, CancellationToken ct = default)
 {
+    if (!_options.AllowRegistration)
+        throw new InvalidOperationException("New accounts are closed right now.");
+
     var email = request.Email.Trim();
+
+    if (_options.InviteOnly && !await MayRegisterAsync(email, request.InviteToken, ct))
+        throw new InvalidOperationException("You need an invitation to create an account. …");
 
     // validate the password before looking the email up: otherwise "weak password -> 400"
     // vs "existing email -> 202" would tell an attacker which emails are registered
     await EnsurePasswordAllowedAsync(email, request.Password);
 ```
+
+Sign-up is **invite-only** by default: [Roles & email flows](../roles-and-email/#invitations) explains
+how the check works.
 
 **Order matters for privacy.** If the email were checked first, the response for an existing
 email (202) and a weak password (400) would differ only for registered emails.
@@ -70,6 +79,8 @@ Two modes:
     var created = await _users.CreateAsync(user, request.Password);
     if (!created.Succeeded)
         throw new InvalidOperationException(string.Join(" ", created.Errors.Select(e => e.Description)));
+
+    await _invites.MarkUsedAsync(email, ct);
 
     // sent even when confirmation is optional, so admins (who must be confirmed) can confirm
     await SendConfirmationEmailAsync(user, ct);
@@ -246,7 +257,7 @@ public async Task RequestPasswordResetAsync(ForgotPasswordRequest request, Cance
     if (_options.RequireConfirmedEmail && !user.EmailConfirmed) return;
 
     var token = EncodeToken(await _users.GeneratePasswordResetTokenAsync(user));
-    var link = FrontendLink("reset-password", ("email", user.Email!), ("token", token));
+    var link = _options.FrontendLink("reset-password", ("email", user.Email!), ("token", token));
     await _email.SendAsync(user.Email!, "Reset your StudyApp password", /* html with link */, ct);
 }
 
@@ -287,8 +298,9 @@ private static string? DecodeToken(string? encoded)
     catch (FormatException) { return null; }                    // garbage → "invalid link", not a 500
 }
 
-private string FrontendLink(string path, params (string Key, string Value)[] query) =>
-    $"{_options.FrontendBaseUrl.TrimEnd('/')}/{path}?" +
+// AuthOptions
+public string FrontendLink(string path, params (string Key, string Value)[] query) =>
+    $"{FrontendBaseUrl.TrimEnd('/')}/{path}?" +
     string.Join("&", query.Select(q => $"{q.Key}={Uri.EscapeDataString(q.Value)}"));
 ```
 

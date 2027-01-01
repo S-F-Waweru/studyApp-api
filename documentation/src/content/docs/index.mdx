@@ -1,64 +1,94 @@
 ---
-title: "StudyApp — the AI integration journey"
-description: "Learn AI integration by reading a real project: theory first, then the exact C# and Angular code that implements it, step by step."
-template: splash
-hero:
-  tagline: "From \"what is an embedding?\" to a production-shaped RAG chat with citations — explained through every function of a real .NET 10 + Postgres/pgvector + Angular project."
-  actions:
-    - text: Start the journey
-      link: start/how-to-read/
-      icon: right-arrow
-    - text: Jump to the AI theory
-      link: ai-fundamentals/llms-and-tokens/
-      icon: open-book
-      variant: minimal
+title: "How StudyApp works, and the AI ideas behind it"
+description: "Learn AI engineering by reading a real project: the idea first, then the C# and Angular code that does it."
 ---
 
-import { Card, CardGrid, LinkCard } from '@astrojs/starlight/components';
+import { Image } from 'astro:assets';
+import chat from '../../assets/studyapp-chat.webp';
 
-## What you will be able to do at the end
+StudyApp is a study workspace. You add notes, drawings and documents, and an assistant answers questions **only from your own material**, with a link to the page each answer came from.
 
-<CardGrid>
-	<Card title="Explain the theory" icon="open-book">
-		Tokens, context windows, embeddings, cosine similarity, chunking, RAG, hybrid search,
-		reciprocal rank fusion, prompt guardrails and vision captioning — in plain words.
-	</Card>
-	<Card title="Read every line of StudyApp" icon="seti:c-sharp">
-		Each important class is walked through function by function, often line by line, with the
-		reason behind every decision.
-	</Card>
-	<Card title="Integrate AI into any app" icon="puzzle">
-		The provider abstraction, background indexing, scoped retrieval and prompt assembly are
-		patterns you can lift into other projects.
-	</Card>
-	<Card title="Build it yourself" icon="rocket">
-		Every AI chapter ends with a **standalone lab**: a small project you build from scratch,
-		outside StudyApp, so the idea sticks.
-	</Card>
-</CardGrid>
+These pages explain how all of that works. You should be comfortable with C#. You need no AI knowledge.
 
-## The journey
+## What you will understand
 
-```mermaid
-flowchart LR
-    A["1 · AI fundamentals<br/>(theory)"] --> B["2 · Stack &<br/>architecture"]
-    B --> C["3 · AI providers<br/>Ollama / OpenAI"]
-    C --> D["4 · Indexing<br/>extract → chunk → embed"]
-    D --> E["5 · Retrieval<br/>scope → hybrid search"]
-    E --> F["6 · RAG chat<br/>prompt → answer → [S1]"]
-    F --> G["7–9 · Data, auth,<br/>API surface"]
-    G --> H["10 · Angular<br/>integration"]
-    H --> I["11 · Run, test,<br/>operate"]
-```
+| You do this | What happens | What you learn |
+|---|---|---|
+| Save a note | It becomes searchable a moment later | Background work, embeddings |
+| Upload a scanned PDF | The pages are read as text | Extraction and OCR |
+| Ask "what gives a cell its energy?" | The right passage is found, even in other words | Hybrid search |
+| Read the answer | Every claim links to its source | RAG, prompts and citations |
+| Swap a local model for an online one | Nothing else changes | Provider abstraction |
+| Share the server with friends | Each person sees only their own things | Ownership and sign-in |
 
-Chapters 1–6 are the **AI part**: the theory, then how StudyApp talks to models, prepares
-content, finds the right passages and builds a cited answer. Chapters 7–11 are the
-**integration part**: how that AI core is made safe for many users, exposed over HTTP,
-consumed by an Angular client, and run.
+<Image src={chat} alt="StudyApp's chat on a phone: a question about cells, and an answer that cites the note named Cells" />
 
-<CardGrid>
-	<LinkCard title="How to read these docs" href="start/how-to-read/" />
-	<LinkCard title="The project at a glance" href="start/project-at-a-glance/" />
-	<LinkCard title="Glossary" href="start/glossary/" />
-	<LinkCard title="Known gaps & review findings" href="operations/known-gaps/" />
-</CardGrid>
+## The whole system in one picture
+
+<figure class="fig">
+<svg viewBox="0 0 740 320" role="img" aria-label="The browser talks to the API. The API saves to Postgres and puts new content in a queue. A worker turns it into vectors. The chat service searches them and asks the chat model.">
+<defs><marker id="fa" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="h" d="M0 0 10 5 0 10z"/></marker></defs>
+<rect class="g" x="178" y="14" width="370" height="292" rx="14"/><text class="gl" x="363" y="36">Your server</text>
+<rect class="b" x="2" y="58" width="118" height="62" rx="10"/><text class="t" x="61" y="86">Browser</text><text class="s" x="61" y="105">Angular</text>
+<rect class="k" x="206" y="58" width="140" height="62" rx="10"/><text class="t" x="276" y="86">ChatService</text><text class="s" x="276" y="105">question to answer</text>
+<rect class="k" x="206" y="206" width="140" height="62" rx="10"/><text class="t" x="276" y="234">Worker</text><text class="s" x="276" y="253">content to vectors</text>
+<rect class="b" x="398" y="132" width="130" height="62" rx="10"/><text class="t" x="463" y="160">PostgreSQL</text><text class="s" x="463" y="179">rows and vectors</text>
+<rect class="m" x="586" y="58" width="152" height="62" rx="10"/><text class="t" x="662" y="86">Chat model</text><text class="s" x="662" y="105">writes the answer</text>
+<rect class="m" x="586" y="206" width="152" height="62" rx="10"/><text class="t" x="662" y="234">Embedding model</text><text class="s" x="662" y="253">meaning as numbers</text>
+<path class="a" d="M120 80H206" marker-end="url(#fa)"/><text class="l" x="149" y="72">ask</text>
+<path class="a" d="M206 100H120" marker-end="url(#fa)"/><text class="l" x="149" y="117">answer</text>
+<path class="a" d="M61 120V237H206" marker-end="url(#fa)"/><text class="l" x="116" y="229">save, upload</text>
+<path class="a" d="M346 89H586" marker-end="url(#fa)"/><text class="l" x="480" y="81">question and sources</text>
+<path class="a" d="M320 120 398 152" marker-end="url(#fa)"/><text class="l" x="336" y="148">search</text>
+<path class="a" d="M320 206 398 176" marker-end="url(#fa)"/><text class="l" x="330" y="188">store</text>
+<path class="a" d="M346 237H586" marker-end="url(#fa)"/><text class="l" x="480" y="229">text</text>
+</svg>
+<figcaption>Top: answering a question. Bottom: preparing content, in the background.</figcaption>
+</figure>
+
+**The one idea to keep:** the model knows nothing about your notes. Your code finds the right passages and hands them over, and the model only writes the answer.
+
+## The chapters
+
+<ol class="chapters">
+<li><a href="ai-fundamentals/llms-and-tokens/"><strong>AI fundamentals</strong><span>Tokens, embeddings, vector search, RAG and prompts, in plain words.</span></a></li>
+<li><a href="architecture/tech-stack/"><strong>Stack & architecture</strong><span>The layers, the C# patterns, and Program.cs line by line.</span></a></li>
+<li><a href="ai-providers/overview/"><strong>AI providers</strong><span>One interface for local models and online services.</span></a></li>
+<li><a href="indexing/overview/"><strong>Indexing pipeline</strong><span>How a note, drawing or PDF becomes searchable.</span></a></li>
+<li><a href="retrieval/scope-resolver/"><strong>Retrieval</strong><span>What a chat may read, and how the best passages are found.</span></a></li>
+<li><a href="chat/chat-service/"><strong>RAG chat</strong><span>From question to cited answer.</span></a></li>
+<li><a href="data/appdbcontext-and-ownership/"><strong>Data & ownership</strong><span>How each person's data stays their own.</span></a></li>
+<li><a href="auth/overview/"><strong>Auth & security</strong><span>Sign-in, invitations, tokens and rate limits.</span></a></li>
+<li><a href="api/envelope-and-errors/"><strong>API surface</strong><span>Every endpoint and what it returns.</span></a></li>
+<li><a href="angular/overview/"><strong>Angular integration</strong><span>The client: stores, chat and file previews.</span></a></li>
+<li><a href="operations/running-locally/"><strong>Run, test & operate</strong><span>Run it, configure it, and see what is still missing.</span></a></li>
+</ol>
+
+## How to use these pages
+
+- **Theory first.** Chapter 1 has the ideas. Chapters 2 to 11 show the code that uses them.
+- **Labs** are small projects you build from nothing. There are six, in chapters 1, 3, 4, 5 and 6.
+- **Blue boxes** explain a language or framework feature. **Yellow boxes** warn about a mistake or a known bug.
+- Press **Mark this page as done** at the end of a page, and the menu keeps track in this browser.
+
+:::note[Short on time?]
+Read [The project at a glance](start/project-at-a-glance/), then [RAG](ai-fundamentals/rag/), then [ChatService, line by line](chat/chat-service/).
+:::
+
+## What you need to run it
+
+- .NET 10 SDK, Node.js 22 and Docker
+- [Ollama](https://ollama.com) for local models, or a key for an online service such as DeepSeek
+
+[Running the whole system locally](operations/running-locally/) has every step.
+
+## The stack
+
+| Part | Choice | Why |
+|---|---|---|
+| API | ASP.NET Core, .NET 10 | One clear place for every rule |
+| Data and search | PostgreSQL with `pgvector` | Rows and vectors in one database |
+| Meaning search | EmbeddingGemma, in Ollama | Small, free, and the text stays on your server |
+| Chat model | Ollama, or any OpenAI-compatible service | You can switch without changing code |
+| Scanned pages | Tesseract | Reads scans without sending them anywhere |
+| Screen | Angular with signal stores | Small stores, one per feature |

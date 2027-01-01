@@ -41,8 +41,8 @@ studyApp-api/
 │   │   │                           # IndexReindexService, TextChunker (unused)
 │   │   └── Readers/                # Pdf, OpenXml (docx/pptx), Spreadsheet, Markdown, ScribbleCanvas
 │   ├── Events/                     # ChannelEventPublisher, EventProcessingWorker, LoggingEventPublisher
-│   ├── Identity/                   # AppUser, AuthService, TokenService, JwtOptions, IdentitySetup
-│   ├── Migrations/                 # 14 EF Core migrations + model snapshot
+│   ├── Identity/                   # AppUser, AuthService, InviteService, TokenService, JwtOptions, IdentitySetup
+│   ├── Migrations/                 # 15 EF Core migrations + model snapshot
 │   ├── Persistence/                # AppDbContext (model + ownership filters), OwnershipFilterBypass
 │   ├── Repositories/               # EF Core repository implementations
 │   └── Storage/                    # LocalFileStorage

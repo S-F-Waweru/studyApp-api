@@ -61,6 +61,8 @@ The container reaches Ollama on the host through `host.docker.internal:11434`
 
 ## 5. First user, confirmation and admin
 
+Sign-up is invite-only, so register with the address you put in `Auth:AdminEmails`. It needs no invitation.
+
 ```bash
 curl -s -X POST localhost:5031/api/auth/register -H "Content-Type: application/json" \
   -d '{"email":"you@example.com","password":"CorrectHorse42","displayName":"You"}'

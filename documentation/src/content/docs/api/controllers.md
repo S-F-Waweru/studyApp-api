@@ -1,6 +1,6 @@
 ---
 title: "Controllers, function by function"
-description: "Each of the nine controllers explained action by action — attributes, model binding, status mapping — plus the ASP.NET Core concepts they rely on."
+description: "Each of the ten controllers explained action by action — attributes, model binding, status mapping — plus the ASP.NET Core concepts they rely on."
 sidebar:
   order: 3
 ---
@@ -136,6 +136,11 @@ public class AiSettingsController : ApiControllerBase
 
 `[Authorize(Roles = …)]` at **class** level protects every action. `Update` maps the service's
 `InvalidOperationException` (validation) to 400.
+
+## `InvitesController`
+
+Admin only. `List`, `Create` and `Delete` call `IInviteService`; see
+[Invitations](../../auth/roles-and-email/#invitations). `Create` answers 201 with the link, which can't be read again later.
 
 ## `AuthController`
 

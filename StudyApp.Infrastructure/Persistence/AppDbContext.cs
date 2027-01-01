@@ -45,6 +45,7 @@ public class AppDbContext : IdentityDbContext<AppUser, IdentityRole<Guid>, Guid>
     public DbSet<ChatSessionScope> ChatSessionScopes => Set<ChatSessionScope>();
     
     public DbSet<RefreshToken> RefreshTokens => Set<RefreshToken>();
+    public DbSet<Invite> Invites => Set<Invite>();
 
 
 
@@ -202,6 +203,15 @@ public class AppDbContext : IdentityDbContext<AppUser, IdentityRole<Guid>, Guid>
 
             // every refresh lookup is by hash, but revocation is by family or by user
             entity.HasIndex(t => new { t.UserId, t.FamilyId });
+        });
+
+        modelBuilder.Entity<Invite>(entity =>
+        {
+            entity.HasKey(i => i.Id);
+            entity.Property(i => i.Email).IsRequired().HasMaxLength(256);
+            entity.Property(i => i.TokenHash).IsRequired().HasMaxLength(64);
+            entity.HasIndex(i => i.TokenHash).IsUnique();
+            entity.HasIndex(i => i.Email);
         });
 
         ConfigureOwnershipFilters(modelBuilder);
