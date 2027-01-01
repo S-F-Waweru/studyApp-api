@@ -23,21 +23,33 @@ public class AuthService : IAuthService
     private readonly RoleManager<IdentityRole<Guid>> _roles;
     private readonly ITokenService _tokens;
     private readonly IRefreshTokenRepository _refreshTokens;
+    private readonly IInviteService _invites;
     private readonly IEmailSender _email;
     private readonly AuthOptions _options;
     private readonly ILogger<AuthService> _logger;
 
     public AuthService(UserManager<AppUser> users, RoleManager<IdentityRole<Guid>> roles, ITokenService tokens,
-        IRefreshTokenRepository refreshTokens, IEmailSender email, AuthOptions options,
+        IRefreshTokenRepository refreshTokens, IInviteService invites, IEmailSender email, AuthOptions options,
         ILogger<AuthService>? logger = null)
     {
         _users = users;
         _roles = roles;
         _tokens = tokens;
         _refreshTokens = refreshTokens;
+        _invites = invites;
         _email = email;
         _options = options;
         _logger = logger ?? NullLogger<AuthService>.Instance;
+    }
+
+    public async Task<RegistrationMode> GetRegistrationModeAsync(CancellationToken ct = default)
+    {
+        if (!_options.AllowRegistration) return RegistrationMode.Closed;
+        if (!_options.InviteOnly) return RegistrationMode.Open;
+
+        foreach (var admin in _options.AdminEmails.Where(e => !string.IsNullOrWhiteSpace(e)))
+            if (await _users.FindByEmailAsync(admin.Trim()) is null) return RegistrationMode.Setup;
+        return RegistrationMode.InviteOnly;
     }
 
     public async Task<RegisterResult> RegisterAsync(RegisterRequest request, CancellationToken ct = default)
@@ -46,6 +58,9 @@ public class AuthService : IAuthService
             throw new InvalidOperationException("New accounts are closed right now.");
 
         var email = request.Email.Trim();
+
+        if (_options.InviteOnly && !await MayRegisterAsync(email, request.InviteToken, ct))
+            throw new InvalidOperationException("You need an invitation to create an account. Open the link you were sent, and use the same email address.");
 
         // validate the password before looking the email up: otherwise "weak password -> 400"
         // vs "existing email -> 202" would tell an attacker which emails are registered
@@ -77,6 +92,8 @@ public class AuthService : IAuthService
         var created = await _users.CreateAsync(user, request.Password);
         if (!created.Succeeded)
             throw new InvalidOperationException(string.Join(" ", created.Errors.Select(e => e.Description)));
+
+        await _invites.MarkUsedAsync(email, ct);
 
         // sent even when confirmation is optional, so admins (who must be confirmed) can confirm
         await SendConfirmationEmailAsync(user, ct);
@@ -196,7 +213,7 @@ public class AuthService : IAuthService
         if (_options.RequireConfirmedEmail && !user.EmailConfirmed) return;
 
         var token = EncodeToken(await _users.GeneratePasswordResetTokenAsync(user));
-        var link = FrontendLink("reset-password", ("email", user.Email!), ("token", token));
+        var link = _options.FrontendLink("reset-password", ("email", user.Email!), ("token", token));
 
         await SendEmailAsync(user.Email!, "Reset your StudyApp password",
             "<p>Someone asked to reset the password for this StudyApp account.</p>" +
@@ -240,6 +257,11 @@ public class AuthService : IAuthService
         await SendConfirmationEmailAsync(user, ct);
     }
 
+    // the admin address is exempt only while it has no account, so the answer stays the same for everyone afterwards
+    private async Task<bool> MayRegisterAsync(string email, string? inviteToken, CancellationToken ct) =>
+        await _invites.IsValidAsync(inviteToken, email, ct)
+        || (_options.IsAdminEmail(email) && await _users.FindByEmailAsync(email) is null);
+
     private async Task<AuthTokenDto> IssueAsync(AppUser user, Guid familyId, CancellationToken ct)
     {
         var roles = await _users.GetRolesAsync(user);
@@ -257,7 +279,7 @@ public class AuthService : IAuthService
     // configured address before its real owner does.
     private async Task SyncAdminRoleAsync(AppUser user)
     {
-        var listed = _options.AdminEmails.Any(e => string.Equals(e.Trim(), user.Email, StringComparison.OrdinalIgnoreCase));
+        var listed = _options.IsAdminEmail(user.Email);
         var shouldBeAdmin = listed && user.EmailConfirmed;
         var isAdmin = await _users.IsInRoleAsync(user, Roles.Admin);
 
@@ -292,7 +314,7 @@ public class AuthService : IAuthService
     private async Task SendConfirmationEmailAsync(AppUser user, CancellationToken ct)
     {
         var token = EncodeToken(await _users.GenerateEmailConfirmationTokenAsync(user));
-        var link = FrontendLink("confirm-email", ("userId", user.Id.ToString()), ("token", token));
+        var link = _options.FrontendLink("confirm-email", ("userId", user.Id.ToString()), ("token", token));
 
         await SendEmailAsync(user.Email!, "Confirm your StudyApp email",
             "<p>Confirm this address to finish setting up your StudyApp account.</p>" +
@@ -301,7 +323,7 @@ public class AuthService : IAuthService
 
     private Task SendAccountExistsEmailAsync(AppUser user, CancellationToken ct)
     {
-        var link = FrontendLink("forgot-password", ("email", user.Email!));
+        var link = _options.FrontendLink("forgot-password", ("email", user.Email!));
         return SendEmailAsync(user.Email!, "You already have a StudyApp account",
             "<p>Someone tried to create a StudyApp account with this email, but one already exists.</p>" +
             $"<p>If it was you and you forgot your password, <a href=\"{WebUtility.HtmlEncode(link)}\">reset it here</a>.</p>", ct);
@@ -320,10 +342,6 @@ public class AuthService : IAuthService
             _logger.LogError(ex, "Could not send the email \"{Subject}\"", subject);
         }
     }
-
-    private string FrontendLink(string path, params (string Key, string Value)[] query) =>
-        $"{_options.FrontendBaseUrl.TrimEnd('/')}/{path}?" +
-        string.Join("&", query.Select(q => $"{q.Key}={Uri.EscapeDataString(q.Value)}"));
 
     // Identity tokens contain '+', '/' and '='; base64url keeps them intact through URLs and routers
     private static string EncodeToken(string token) => Base64Url.EncodeToString(Encoding.UTF8.GetBytes(token));

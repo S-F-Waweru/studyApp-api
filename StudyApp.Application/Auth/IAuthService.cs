@@ -2,7 +2,9 @@ namespace StudyApp.Application.Auth;
 
 public interface IAuthService
 {
-    // throws InvalidOperationException for a rejected password, or for a duplicate email when
+    Task<RegistrationMode> GetRegistrationModeAsync(CancellationToken ct = default);
+
+    // throws InvalidOperationException for a missing or invalid invitation, a rejected password, or a duplicate email when
     // email confirmation is off (with it on, duplicates are answered like a fresh registration)
     Task<RegisterResult> RegisterAsync(RegisterRequest request, CancellationToken ct = default);
 

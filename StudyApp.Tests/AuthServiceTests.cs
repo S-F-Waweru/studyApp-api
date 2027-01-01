@@ -19,7 +19,7 @@ public sealed class AuthServiceTests : IDisposable
 
     private readonly ServiceProvider _provider;
     private readonly IServiceScope _scope;
-    private readonly AuthOptions _options = new();
+    private readonly AuthOptions _options = new() { InviteOnly = false };
 
     private readonly FakeRefreshTokenRepository _refreshTokens = new();
     private readonly CapturingEmailSender _email = new();
@@ -43,6 +43,7 @@ public sealed class AuthServiceTests : IDisposable
         services.AddSingleton<IRefreshTokenRepository>(_refreshTokens);
         services.AddSingleton<IEmailSender>(_email);
         services.AddSingleton(_options);
+        services.AddScoped<IInviteService, InviteService>();
         services.AddScoped<AuthService>();
 
         _provider = services.BuildServiceProvider();
@@ -272,6 +273,78 @@ public sealed class AuthServiceTests : IDisposable
 
         await Assert.ThrowsAsync<InvalidOperationException>(() => RegisterAsync());
         Assert.Empty(_email.Sent);
+    }
+
+    // ── invitations ─────────────────────────────────────────────────────
+
+    private IInviteService Invites => _scope.ServiceProvider.GetRequiredService<IInviteService>();
+
+    private Task<RegisterResult> RegisterWithAsync(string? token, string email = Email) =>
+        Auth.RegisterAsync(new RegisterRequest(email, Password, null, token));
+
+    private async Task<string> InviteAsync(string email = Email)
+    {
+        await Invites.CreateAsync(email, Guid.NewGuid());
+        var (path, query) = _email.Sent.Last(e => e.Subject.Contains("invited")).Link();
+        Assert.Equal("/register", path);
+        return query["invite"];
+    }
+
+    [Fact]
+    public async Task Invite_only_lets_the_invited_address_in_once()
+    {
+        _options.InviteOnly = true;
+        var token = await InviteAsync("Alice@Example.com");
+
+        await Assert.ThrowsAsync<InvalidOperationException>(() => RegisterWithAsync(null));
+        await Assert.ThrowsAsync<InvalidOperationException>(() => RegisterWithAsync("made-up"));
+        await Assert.ThrowsAsync<InvalidOperationException>(() => RegisterWithAsync(token, "mallory@example.com"));
+
+        Assert.NotNull((await RegisterWithAsync(token)).Tokens);
+        Assert.NotNull(Assert.Single(await Invites.ListAsync()).UsedAtUtc);
+        Assert.False(await Invites.IsValidAsync(token, Email));
+    }
+
+    [Fact]
+    public async Task Expired_replaced_and_deleted_invites_do_not_work()
+    {
+        _options.InviteOnly = true;
+        var replaced = await InviteAsync();
+        var current = await InviteAsync();
+        Assert.False(await Invites.IsValidAsync(replaced, Email));
+        Assert.True(await Invites.IsValidAsync(current, Email));
+
+        var db = _scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        var row = await db.Invites.SingleAsync();
+        row.ExpiresAtUtc = DateTime.UtcNow.AddMinutes(-1);
+        await db.SaveChangesAsync();
+        Assert.False(await Invites.IsValidAsync(current, Email));
+
+        row.ExpiresAtUtc = DateTime.UtcNow.AddDays(1);
+        await db.SaveChangesAsync();
+        Assert.True(await Invites.DeleteAsync(row.Id));
+        await Assert.ThrowsAsync<InvalidOperationException>(() => RegisterWithAsync(current));
+    }
+
+    [Fact]
+    public async Task The_admin_address_can_sign_up_first_without_an_invite()
+    {
+        _options.InviteOnly = true;
+        _options.AdminEmails.Add(Email);
+        Assert.Equal(RegistrationMode.Setup, await Auth.GetRegistrationModeAsync());
+
+        Assert.NotNull((await RegisterWithAsync(null)).Tokens);
+
+        Assert.Equal(RegistrationMode.InviteOnly, await Auth.GetRegistrationModeAsync());
+        var again = await Assert.ThrowsAsync<InvalidOperationException>(() => RegisterWithAsync(null));
+        Assert.Contains("invitation", again.Message); // not "already exists": that would reveal the admin address
+    }
+
+    [Fact]
+    public async Task An_existing_account_cannot_be_invited()
+    {
+        await RegisterAsync();
+        await Assert.ThrowsAsync<InvalidOperationException>(() => Invites.CreateAsync(Email, Guid.NewGuid()));
     }
 
     [Fact]

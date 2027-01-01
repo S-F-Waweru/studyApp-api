@@ -22,6 +22,12 @@ public class AuthController : ApiControllerBase
         _currentUser = currentUser;
     }
 
+    // lets the sign-up page show the right thing before anyone fills in the form
+    [AllowAnonymous]
+    [HttpGet("registration")]
+    public async Task<IActionResult> Registration(CancellationToken ct) =>
+        Success(new RegistrationDto(await _auth.GetRegistrationModeAsync(ct)));
+
     [AllowAnonymous]
     [EnableRateLimiting(RateLimitPolicies.Account)]
     [HttpPost("register")]
